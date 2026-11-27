@@ -1,0 +1,62 @@
+[
+  {
+    "query": "What was Apple's R&D expense in FY2023?",
+    "expected_answer": "Apple's research and development expense was approximately $29.9 billion in fiscal year 2023, an increase from the prior year.",
+    "expected_accession_no": "0000320193-23-000106",
+    "query_type": "HOP0_FACTUAL"
+  },
+  {
+    "query": "What was NVIDIA's revenue in fiscal year 2024?",
+    "expected_answer": "NVIDIA's revenue for fiscal year 2024 was approximately $60.9 billion, more than double the prior year, driven by surging demand for data center GPUs.",
+    "expected_accession_no": "0001045810-24-000029",
+    "query_type": "HOP0_FACTUAL"
+  },
+  {
+    "query": "What was Microsoft's net income in FY2023?",
+    "expected_answer": "Microsoft's net income for fiscal year 2023 was approximately $72.4 billion.",
+    "expected_accession_no": "0000950170-23-035122",
+    "query_type": "HOP0_FACTUAL"
+  },
+  {
+    "query": "What was Tesla's net income in fiscal year 2023?",
+    "expected_answer": "Tesla's net income for fiscal year 2023 was approximately $15 billion, a decline from the prior year.",
+    "expected_accession_no": "0000950170-23-001409",
+    "query_type": "HOP0_FACTUAL"
+  },
+  {
+    "query": "Who are the named competitors of Apple?",
+    "expected_answer": "Apple's named competitors include Samsung, Google, Microsoft, Huawei, and other consumer electronics and services companies.",
+    "expected_accession_no": "0000320193-23-000106",
+    "query_type": "HOP1_RELATIONAL"
+  },
+  {
+    "query": "List the executives of NVIDIA",
+    "expected_answer": "NVIDIA's named executives include Jensen Huang (Founder, President and CEO), Colette Kress (CFO), and other named officers.",
+    "expected_accession_no": "0001045810-24-000029",
+    "query_type": "HOP1_RELATIONAL"
+  },
+  {
+    "query": "Show Apple's risk factors",
+    "expected_answer": "Apple's risk factors include supply chain constraints, reliance on TSMC for chip manufacturing, geopolitical tensions between the US and China, foreign currency fluctuations, and competition from Samsung and Google.",
+    "expected_accession_no": "0000320193-23-000106",
+    "query_type": "HOP1_RELATIONAL"
+  },
+  {
+    "query": "What are Microsoft's suppliers?",
+    "expected_answer": "Microsoft references dependence on suppliers for hardware components and cloud infrastructure, though specific named suppliers are limited in the 10-K.",
+    "expected_accession_no": "0000950170-23-035122",
+    "query_type": "HOP1_RELATIONAL"
+  },
+  {
+    "query": "Compare the risk factors of Tesla and Apple",
+    "expected_answer": "Both Tesla and Apple face risks from supply chain constraints, geopolitical tensions (particularly US-China), and reliance on key manufacturing partners. Tesla additionally faces key-person risk (Elon Musk) and regulatory risks specific to autonomous driving, while Apple faces product concentration risk in iPhone revenue.",
+    "expected_accession_no": "0000320193-23-000106",
+    "query_type": "HOP2_MULTI_HOP"
+  },
+  {
+    "query": "What risks do NVIDIA and its suppliers share?",
+    "expected_answer": "NVIDIA and its suppliers (particularly TSMC for advanced process node manufacturing) share exposure to geopolitical risk between Taiwan, China, and the United States, as well as concentration risk in advanced semiconductor manufacturing capacity.",
+    "expected_accession_no": "0001045810-24-000029",
+    "query_type": "HOP2_MULTI_HOP"
+  }
+]
