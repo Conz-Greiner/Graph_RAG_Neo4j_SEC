@@ -228,5 +228,3 @@ neo4j-graphrag-demo/
 └── ui/
     └── app.py                       # Streamlit chat + agraph subgraph + citations panel
 ```
-
-**76 unit tests pass in 3.5s** without any external services (all LLM/Neo4j calls mocked).
