@@ -1,21 +1,37 @@
-.env
-.env.*
-data/raw/
-data/processed/
-data/chunks/
-logs/
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# Virtual envs
 .venv/
 venv/
-.pytest_cache/
+env/
+
+# Tool caches
 .mypy_cache/
 .ruff_cache/
-.idea/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Env / secrets
+.env
+.env.local
+.env.*.local
+
+# Project runtime caches
+data/_cache/
+reports/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
 .vscode/
-qdrant_storage/
-neo4j_data/
-model_cache/
-*.pdf
-*.log
-.streamlit/secrets.toml
+.idea/
+*.swp
