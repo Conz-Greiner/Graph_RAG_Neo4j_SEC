@@ -32,6 +32,7 @@ from sec_graphrag.models import RetrievedChunk
 from sec_graphrag.retrieve import retrieve as do_retrieve
 from sec_graphrag.retrieve import route_query
 from sec_graphrag.telemetry import observe
+from sec_graphrag.settings import get_settings
 
 
 MAX_ITERATIONS = 2  # max generation retries before refusing
@@ -144,8 +145,9 @@ async def generate_node(
             f"Please ensure every [n] citation refers to a chunk listed above.\n\n" + user_prompt
         )
 
+
     response = await llm_client.chat.completions.create(
-        model="gpt-4o",
+        model=get_settings().llm_model_synthesis,
         messages=[
             {"role": "system", "content": GENERATE_SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},

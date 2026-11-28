@@ -79,14 +79,14 @@ NODE_COLORS: dict[str, str] = {
 
 
 def _settings_configured() -> tuple[bool, str]:
-    """Return (configured, error_message)."""
     try:
         from sec_graphrag.settings import get_settings
-
         s = get_settings()
         missing: list[str] = []
-        if not s.openai_api_key:
-            missing.append("OPENAI_API_KEY")
+        if not s.llm_api_key:
+            missing.append("LLM_API_KEY")
+        if not s.llm_api_base_url:
+            missing.append("LLM_API_BASE_URL")
         if "your-aura" in s.neo4j_uri.lower() or not s.neo4j_uri:
             missing.append("NEO4J_URI")
         if not s.neo4j_password:
@@ -94,13 +94,11 @@ def _settings_configured() -> tuple[bool, str]:
         if missing:
             return False, (
                 f"Missing required configuration: {', '.join(missing)}. "
-                f"Edit your `.env` file (see `.env.example` for the template) "
-                f"and restart the app."
+                f"Edit `.env` and restart."
             )
         return True, ""
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return False, f"Could not load settings: {e}"
-
 
 # ---------------------------------------------------------------------------
 # Chat session state
@@ -131,13 +129,21 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
     from sec_graphrag.settings import get_settings
 
     s = get_settings()
-    raw_openai = AsyncOpenAI(api_key=s.openai_api_key)
+    raw_openai = AsyncOpenAI(
+        base_url=s.llm_api_base_url,
+        api_key=s.llm_api_key,
+    )
     llm_client = instructor.from_openai(raw_openai)
+
+    embedder_client = AsyncOpenAI(
+        base_url=s.embedder_api_base_url,
+        api_key=s.embedder_api_key,
+    )
 
     class _Embedder:
         async def embed(self, text: str) -> list[float]:
-            resp = await raw_openai.embeddings.create(
-                model="text-embedding-3-small", input=text
+            resp = await embedder_client.embeddings.create(
+                model=s.embedder_model, input=text
             )
             return list(resp.data[0].embedding)
 
@@ -155,9 +161,8 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
     finally:
         try:
             asyncio.run(graph.close())
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
-
 
 # ---------------------------------------------------------------------------
 # Citation rendering

@@ -33,19 +33,26 @@ from sec_graphrag.graph import Neo4jGraph  # noqa: E402
 from sec_graphrag.models import SECChunk  # noqa: E402
 from sec_graphrag.ontology import OntologyViolationError  # noqa: E402
 from sec_graphrag.telemetry import flush as flush_telemetry  # noqa: E402
+from openai import AsyncOpenAI
+from sec_graphrag.settings import get_settings
+import instructor
+from openai import AsyncOpenAI
+from sec_graphrag.settings import get_settings
 
 
 async def _make_embedder() -> object:
-    """Build an async OpenAI embedder."""
-    from openai import AsyncOpenAI
-    from sec_graphrag.settings import get_settings
+    """Build an async embedder pointing at vLLM (or OpenAI)."""
+
 
     s = get_settings()
-    client = AsyncOpenAI(api_key=s.openai_api_key)
+    client = AsyncOpenAI(
+        base_url=s.embedder_api_base_url,
+        api_key=s.embedder_api_key,
+    )
 
     async def embed(text: str) -> list[float]:
         resp = await client.embeddings.create(
-            model="text-embedding-3-small",
+            model=s.embedder_model,
             input=text,
         )
         return list(resp.data[0].embedding)
@@ -58,15 +65,15 @@ async def _make_embedder() -> object:
 
 
 async def _make_llm_client() -> object:
-    """Build an instructor-wrapped async OpenAI client for structured extraction."""
-    import instructor
-    from openai import AsyncOpenAI
-    from sec_graphrag.settings import get_settings
+    """Build an instructor-wrapped async OpenAI client pointing at vLLM."""
+
 
     s = get_settings()
-    raw = AsyncOpenAI(api_key=s.openai_api_key)
+    raw = AsyncOpenAI(
+        base_url=s.llm_api_base_url,
+        api_key=s.llm_api_key,
+    )
     return instructor.from_openai(raw)
-
 
 async def main() -> int:
     chunks_dir = ROOT / "data" / "chunks"

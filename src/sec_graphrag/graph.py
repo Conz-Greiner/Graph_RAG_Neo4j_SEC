@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from neo4j import AsyncGraphDatabase
-
+from sec_graphrag.settings import get_settings
 from sec_graphrag.models import (
     ExtractionResult,
     ExtractedEntity,
@@ -51,15 +51,17 @@ CONSTRAINTS_CYPHER = [
     "CREATE CONSTRAINT entity_unique IF NOT EXISTS FOR (e:Entity) REQUIRE (e.name, e.type) IS UNIQUE",
 ]
 
-VECTOR_INDEX_CYPHER = """
+from sec_graphrag.settings import get_settings
+
+VECTOR_INDEX_CYPHER = f"""
 CREATE VECTOR INDEX chunk_embeddings IF NOT EXISTS
 FOR (c:Chunk) ON (c.embedding)
-OPTIONS {
-  indexConfig: {
-    `vector.dimensions`: 1536,
+OPTIONS {{
+  indexConfig: {{
+    `vector.dimensions`: {get_settings().embedder_dimensions},
     `vector.similarity_function`: 'cosine'
-  }
-}
+  }}
+}}
 """
 
 # Chunk loading — MERGE on chunk_id so re-loading is idempotent.
@@ -333,8 +335,9 @@ class Neo4jGraph:
         raised listing all violations; the caller decides whether to skip
         the chunk or abort the load.
         """
+
         result = await llm_client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=get_settings().llm_model,
             response_model=ExtractionResult,
             messages=[
                 {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
