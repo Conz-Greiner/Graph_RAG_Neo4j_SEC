@@ -153,6 +153,8 @@ async def generate_node(
             {"role": "user", "content": user_prompt},
         ],
         temperature=0.0,
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+        max_tokens=2048,
     )
     draft = response.choices[0].message.content if hasattr(response, "choices") else response
     return {

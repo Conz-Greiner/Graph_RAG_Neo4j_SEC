@@ -349,6 +349,8 @@ class Neo4jGraph:
                 },
             ],
             temperature=0.0,
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            max_tokens=4096,
         )
 
         # Validate every triple against the closed ontology.
