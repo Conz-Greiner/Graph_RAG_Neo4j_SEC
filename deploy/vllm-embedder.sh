@@ -29,7 +29,7 @@ echo "  served-name:       ${SERVED_NAME}"
 echo "  gpu-memory-util:   ${GPU_MEM_UTIL}  (shared=${SHARED_GPU:-0})"
 
 exec vllm serve "${MODEL}" \
-  --task embed \
+  --runner pooling \
   --port "${PORT}" \
   --max-model-len "${MAX_MODEL_LEN}" \
   --served-model-name "${SERVED_NAME}" \
