@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Launch vLLM serving IBM Granite-4.2-8b.
+# Launch vLLM serving IBM Granite-4.2-8b for LLM (extraction + synthesis).
 #
-# Granite 4.x uses a hybrid Mamba-Transformer architecture. vLLM 0.6+ supports
-# it natively, but requires --trust-remote-code and bfloat16 dtype.
+# Includes ALL fixes discovered during debugging:
+#   - --tool-call-parser granite + --enable-auto-tool-choice (for instructor function calling)
+#   - --dtype bfloat16 (required for Granite 4.x hybrid Mamba-Transformer arch)
+#   - --trust-remote-code (for Granite 4.x custom modeling code)
+#   - Shared GPU memory budgeting (SHARED_GPU=1 caps at 65%)
 #
 # Usage:
-#   ./deploy/vllm-llm.sh                              # single GPU, standalone
-#   SHARED_GPU=1 ./deploy/vllm-llm.sh                 # single GPU, shared with embedder
-#   TENSOR_PARALLEL=4 ./deploy/vllm-llm.sh            # 4-GPU tensor parallel (standalone)
+#   ./deploy/vllm-llm.sh                        # single GPU, standalone (90% VRAM)
+#   SHARED_GPU=1 ./deploy/vllm-llm.sh           # single GPU, shared with embedder (65% VRAM)
+#   TENSOR_PARALLEL=4 ./deploy/vllm-llm.sh      # 4-GPU tensor parallel
+#   TOOL_PARSER=hermes ./deploy/vllm-llm.sh     # fallback if granite parser unsupported
 
 set -euo pipefail
 
@@ -16,8 +20,8 @@ PORT="${PORT:-8000}"
 TENSOR_PARALLEL="${TENSOR_PARALLEL:-1}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-8192}"
 SERVED_NAME="${SERVED_NAME:-granite-4.2-8b}"
+TOOL_PARSER="${TOOL_PARSER:-granite}"
 
-# Memory budgeting for shared-GPU mode (40GB VRAM: LLM gets 65%, embedder gets 15%)
 if [ "${SHARED_GPU:-0}" = "1" ]; then
   GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.65}"
 else
@@ -25,12 +29,15 @@ else
 fi
 
 echo "Launching vLLM serving ${MODEL}"
-echo "  port:                  ${PORT}"
-echo "  tensor-parallel-size:  ${TENSOR_PARALLEL}"
-echo "  gpu-memory-utilization: ${GPU_MEM_UTIL}  (shared=${SHARED_GPU:-0})"
-echo "  max-model-len:         ${MAX_MODEL_LEN}"
-echo "  served-model-name:     ${SERVED_NAME}"
-echo "  dtype:                 bfloat16  (required for Granite 4.x hybrid arch)"
+echo "  port:                    ${PORT}"
+echo "  tensor-parallel-size:    ${TENSOR_PARALLEL}"
+echo "  gpu-memory-utilization:  ${GPU_MEM_UTIL}  (shared=${SHARED_GPU:-0})"
+echo "  max-model-len:           ${MAX_MODEL_LEN}"
+echo "  served-model-name:       ${SERVED_NAME}"
+echo "  dtype:                   bfloat16"
+echo "  tool-call-parser:        ${TOOL_PARSER}"
+echo "  enable-auto-tool-choice: true"
+echo "  trust-remote-code:       true"
 
 exec vllm serve "${MODEL}" \
   --port "${PORT}" \
@@ -40,4 +47,5 @@ exec vllm serve "${MODEL}" \
   --served-model-name "${SERVED_NAME}" \
   --trust-remote-code \
   --dtype bfloat16 \
-  --enforce-eager
+  --enable-auto-tool-choice \
+  --tool-call-parser "${TOOL_PARSER}"

@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Launch vLLM serving IBM Granite embedding model (768-dim vectors).
 #
-# In shared-GPU mode (SHARED_GPU=1), caps memory at 15% to coexist with the LLM
-# on the same 40GB GPU. The embedder is tiny (107M params, ~0.5GB) so 6GB is
-# plenty for the model + KV cache + activation buffers.
+# Includes ALL fixes:
+#   - --runner pooling (NOT --task embed, which was removed in vLLM 0.7+)
+#   - --dtype bfloat16
+#   - --trust-remote-code
+#   - Shared GPU memory budgeting (SHARED_GPU=1 caps at 15%)
 #
 # Usage:
-#   ./deploy/vllm-embedder.sh                  # standalone GPU
-#   SHARED_GPU=1 ./deploy/vllm-embedder.sh    # shared with LLM on same GPU
+#   ./deploy/vllm-embedder.sh                  # standalone GPU (50% VRAM)
+#   SHARED_GPU=1 ./deploy/vllm-embedder.sh    # shared with LLM (15% VRAM)
 
 set -euo pipefail
 
-MODEL="${EMBEDDER_MODEL:-ibm-granite/granite-embedding-107m-multilingual}"
+MODEL="${EMBEDDER_MODEL:-ibm-granite/granite-embedding-125m-english}"
 PORT="${EMBEDDER_PORT:-8001}"
 MAX_MODEL_LEN="${EMBEDDER_MAX_MODEL_LEN:-512}"
 SERVED_NAME="${EMBEDDER_SERVED_NAME:-granite-embedding}"
@@ -27,6 +29,8 @@ echo "  port:              ${PORT}"
 echo "  max-model-len:     ${MAX_MODEL_LEN}"
 echo "  served-name:       ${SERVED_NAME}"
 echo "  gpu-memory-util:   ${GPU_MEM_UTIL}  (shared=${SHARED_GPU:-0})"
+echo "  runner:            pooling"
+echo "  dtype:             bfloat16"
 
 exec vllm serve "${MODEL}" \
   --runner pooling \
