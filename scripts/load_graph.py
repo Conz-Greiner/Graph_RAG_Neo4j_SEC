@@ -19,7 +19,8 @@ Expected runtime: ~3 min for 295 chunks on a stable connection.
 Expected cost: ~$1-2 in OpenAI API usage (mostly gpt-4o-mini for extraction).
 """
 from __future__ import annotations
-
+from dotenv import load_dotenv
+load_dotenv()
 import asyncio
 import json
 import sys

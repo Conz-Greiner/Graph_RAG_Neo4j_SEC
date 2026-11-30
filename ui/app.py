@@ -16,6 +16,8 @@ friendly configuration panel instead of crashing.
 """
 from __future__ import annotations
 
+from dotenv import load_dotenv
+load_dotenv()
 import asyncio
 import re
 import sys
