@@ -28,40 +28,16 @@ class Settings(BaseSettings):
     )
 
     # --- LLM serving (OpenAI-compatible: works with OpenAI API OR vLLM) ---
-    llm_api_base_url: str = Field(
-        default="https://api.openai.com/v1",
-        description="OpenAI-compatible base URL. For vLLM: http://localhost:8000/v1",
-    )
-    llm_api_key: str = Field(
-        default="dummy",
-        description="API key. For vLLM: any non-empty string (e.g. 'vllm-dummy').",
-    )
-    llm_model: str = Field(
-        default="gpt-4o-mini",
-        description="Extraction model. For vLLM: ibm-granite/granite-3.3-8b-instruct",
-    )
-    llm_model_synthesis: str = Field(
-        default="gpt-4o",
-        description="Synthesis model (can be same as llm_model). For vLLM: ibm-granite/granite-3.3-8b-instruct",
-    )
+    llm_api_base_url: str = Field(default="https://api.openai.com/v1")
+    llm_api_key: str = Field(default="dummy")
+    llm_model: str = Field(default="gpt-4o-mini")
+    llm_model_synthesis: str = Field(default="gpt-4o")
 
     # --- Embeddings (OpenAI-compatible) ---
-    embedder_api_base_url: str = Field(
-        default="https://api.openai.com/v1",
-        description="Embedding API base URL. Often same as llm_api_base_url.",
-    )
-    embedder_api_key: str = Field(
-        default="dummy",
-        description="Embedding API key. For vLLM: any non-empty string.",
-    )
-    embedder_model: str = Field(
-        default="text-embedding-3-small",
-        description="Embedding model. For vLLM: ibm-granite/granite-embedding-107m-multilingual",
-    )
-    embedder_dimensions: int = Field(
-        default=1536,
-        description="Embedding vector dimensions. text-embedding-3-small=1536, granite-embedding-107m=768",
-    )
+    embedder_api_base_url: str = Field(default="https://api.openai.com/v1")
+    embedder_api_key: str = Field(default="dummy")
+    embedder_model: str = Field(default="text-embedding-3-small")
+    embedder_dimensions: int = Field(default=1536)
 
     # --- Neo4j Aura ---
     neo4j_uri: str = Field(

@@ -42,21 +42,18 @@ from sec_graphrag.settings import get_settings
 
 
 async def _make_embedder() -> object:
-    """Build an async embedder pointing at vLLM (or OpenAI)."""
-
 
     s = get_settings()
     client = AsyncOpenAI(
-        base_url=s.embedder_api_base_url,
+        base_url=s.embedder_api_base_url,     # was: api_key=s.openai_api_key
         api_key=s.embedder_api_key,
     )
 
     async def embed(text: str) -> list[float]:
-        # Truncate to ~2000 chars (~500 tokens) to fit the embedder's 512-token limit
-        truncated = text[:2000]
+        truncated = text[:1500]               # fit embedder's 512-token limit
         resp = await client.embeddings.create(
             model=s.embedder_model,
-            input=truncated,
+            input=truncated,                   # was: input=text
         )
         return list(resp.data[0].embedding)
 
@@ -68,15 +65,13 @@ async def _make_embedder() -> object:
 
 
 async def _make_llm_client() -> object:
-    """Build an instructor-wrapped async OpenAI client pointing at vLLM."""
-
 
     s = get_settings()
     raw = AsyncOpenAI(
-        base_url=s.llm_api_base_url,
+        base_url=s.llm_api_base_url,          # was: api_key=s.openai_api_key
         api_key=s.llm_api_key,
     )
-    return instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)
+    return instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)  # was: no mode specified
 
 async def main() -> int:
     chunks_dir = ROOT / "data" / "chunks"

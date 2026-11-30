@@ -348,8 +348,8 @@ class Neo4jGraph:
                     f"Chunk text:\n{chunk.text}",
                 },
             ],
-            temperature=1.0,
-            top_p=0.95,
+            temperature=0.0,
+
             extra_body={"chat_template_kwargs": {"enable_thinking": False}},
             max_tokens=4096,
         )
