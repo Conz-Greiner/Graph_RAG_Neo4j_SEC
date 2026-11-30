@@ -144,8 +144,9 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
 
     class _Embedder:
         async def embed(self, text: str) -> list[float]:
+            truncated = text[:2000]
             resp = await embedder_client.embeddings.create(
-                model=s.embedder_model, input=text
+                model=s.embedder_model, input=truncated
             )
             return list(resp.data[0].embedding)
 

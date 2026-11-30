@@ -52,9 +52,11 @@ async def _make_embedder() -> object:
     )
 
     async def embed(text: str) -> list[float]:
+        # Truncate to ~2000 chars (~500 tokens) to fit the embedder's 512-token limit
+        truncated = text[:2000]
         resp = await client.embeddings.create(
             model=s.embedder_model,
-            input=text,
+            input=truncated,
         )
         return list(resp.data[0].embedding)
 
@@ -74,7 +76,7 @@ async def _make_llm_client() -> object:
         base_url=s.llm_api_base_url,
         api_key=s.llm_api_key,
     )
-    return instructor.from_openai(raw)
+    return instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)
 
 async def main() -> int:
     chunks_dir = ROOT / "data" / "chunks"
