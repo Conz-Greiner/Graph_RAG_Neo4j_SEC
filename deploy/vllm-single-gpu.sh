@@ -55,7 +55,7 @@ PIDS+=("$LLM_PID")
 echo "  PID: $LLM_PID, log: ${LLM_LOG}"
 
 echo "=== Launching Granite embedder on port 8001 (15% GPU memory) ==="
-SHARED_GPU=1 EMBEDDER_PORT=8001 bash "${SCRIPT_DIR}/vllm-embedder.sh" >> "${EMBEDDER_LOG}" 2>&1 &
+SHARED_GPU=1 EMBEDDER_PORT=8002 bash "${SCRIPT_DIR}/vllm-embedder.sh" >> "${EMBEDDER_LOG}" 2>&1 &
 EMB_PID=$!
 PIDS+=("$EMB_PID")
 echo "  PID: $EMB_PID, log: ${EMBEDDER_LOG}"

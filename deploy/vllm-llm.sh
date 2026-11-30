@@ -15,12 +15,12 @@
 
 set -euo pipefail
 
-MODEL="${MODEL:-ibm-granite/granite-4.2-8b}"
+MODEL="${MODEL:-granite-4.2-8b}"
 PORT="${PORT:-8000}"
 TENSOR_PARALLEL="${TENSOR_PARALLEL:-1}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-8192}"
 SERVED_NAME="${SERVED_NAME:-granite-4.2-8b}"
-TOOL_PARSER="${TOOL_PARSER:-hermes}"
+TOOL_PARSER="${TOOL_PARSER:-granite}"
 
 if [ "${SHARED_GPU:-0}" = "1" ]; then
   GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.65}"

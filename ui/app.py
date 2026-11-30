@@ -94,10 +94,7 @@ def _settings_configured() -> tuple[bool, str]:
         if not s.neo4j_password:
             missing.append("NEO4J_PASSWORD")
         if missing:
-            return False, (
-                f"Missing required configuration: {', '.join(missing)}. "
-                f"Edit `.env` and restart."
-            )
+            return False, f"Missing: {', '.join(missing)}"
         return True, ""
     except Exception as e:
         return False, f"Could not load settings: {e}"
@@ -124,7 +121,6 @@ def _init_state() -> None:
 
 
 def _run_agent_sync(query: str) -> dict[str, Any]:
-    """Run the async agent from sync Streamlit context."""
     from sec_graphrag.graph import Neo4jGraph
     from openai import AsyncOpenAI
     import instructor
@@ -135,7 +131,7 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
         base_url=s.llm_api_base_url,
         api_key=s.llm_api_key,
     )
-    llm_client = instructor.from_openai(raw_openai)
+    llm_client = instructor.from_openai(raw_openai, mode=instructor.Mode.MD_JSON)
 
     embedder_client = AsyncOpenAI(
         base_url=s.embedder_api_base_url,
@@ -144,21 +140,16 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
 
     class _Embedder:
         async def embed(self, text: str) -> list[float]:
-            truncated = text[:2000]
+            truncated_text = text[:1500]       # fit embedder's 512-token limit
             resp = await embedder_client.embeddings.create(
-                model=s.embedder_model, input=truncated
+                model=s.embedder_model, input=truncated_text
             )
             return list(resp.data[0].embedding)
 
     graph = Neo4jGraph()
     try:
         result = asyncio.run(
-            run_agent(
-                query,
-                graph_db=graph,
-                embedder=_Embedder(),
-                llm_client=llm_client,
-            )
+            run_agent(query, graph_db=graph, embedder=_Embedder(), llm_client=llm_client)
         )
         return dict(result)
     finally:

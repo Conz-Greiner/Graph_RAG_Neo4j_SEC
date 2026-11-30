@@ -13,9 +13,9 @@
 
 set -euo pipefail
 
-MODEL="${EMBEDDER_MODEL:-ibm-granite/granite-embedding-125m-english}"
-PORT="${EMBEDDER_PORT:-8001}"
-MAX_MODEL_LEN="${EMBEDDER_MAX_MODEL_LEN:-512}"
+MODEL="${EMBEDDER_MODEL:-granite-embedding-125m-english}"
+PORT="${EMBEDDER_PORT:-8002}"
+MAX_MODEL_LEN="${EMBEDDER_MAX_MODEL_LEN:-1024}"
 SERVED_NAME="${EMBEDDER_SERVED_NAME:-granite-embedding}"
 
 if [ "${SHARED_GPU:-0}" = "1" ]; then
