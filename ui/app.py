@@ -122,10 +122,7 @@ def _init_state() -> None:
 
 def _run_agent_sync(query: str) -> dict[str, Any]:
     """Run the async agent from sync Streamlit context."""
-    from sec_graphrag.graph import Neo4jGraph
-    from openai import AsyncOpenAI
-    import instructor
-    from sec_graphrag.settings import get_settings
+
 
     s = get_settings()
     raw_openai = AsyncOpenAI(
