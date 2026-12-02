@@ -148,8 +148,10 @@ async def generate_node(
     # Use the raw OpenAI client (llm_client.client) for free-text generation.
     # The instructor wrapper requires response_model for structured output,
     # but generation just needs a plain chat completion.
+    # Use the auto-discovered model name if available, fall back to .env
+    _model = getattr(llm_client, 'discovered_model', None) or get_settings().llm_model_synthesis
     response = await llm_client.client.chat.completions.create(
-        model=get_settings().llm_model_synthesis,
+        model=_model,
         messages=[
             {"role": "system", "content": GENERATE_SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},

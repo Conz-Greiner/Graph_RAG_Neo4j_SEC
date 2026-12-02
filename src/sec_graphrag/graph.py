@@ -336,8 +336,10 @@ class Neo4jGraph:
         the chunk or abort the load.
         """
 
+        # Use the auto-discovered model name if available, fall back to .env
+        _model = getattr(llm_client, 'discovered_model', None) or get_settings().llm_model
         result = await llm_client.chat.completions.create(
-            model=get_settings().llm_model,
+            model=_model,
             response_model=ExtractionResult,
             messages=[
                 {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},

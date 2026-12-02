@@ -23,7 +23,11 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
-
+from sec_graphrag.graph import Neo4jGraph
+from openai import AsyncOpenAI
+import instructor
+from sec_graphrag.settings import get_settings
+import asyncio as _asyncio
 # Make the package importable when running from a source checkout
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -121,7 +125,7 @@ def _init_state() -> None:
 
 
 def _run_agent_sync(query: str) -> dict[str, Any]:
-    """Run the async agent from sync Streamlit context."""
+    """Run the async agent from sync Streamlit context. Auto-discovers model names."""
 
 
     s = get_settings()
@@ -129,19 +133,34 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
         base_url=s.llm_api_base_url,
         api_key=s.llm_api_key,
     )
+
+    # Auto-discover LLM model name from vLLM
+    try:
+        models = _asyncio.run(raw_openai.models.list())
+        llm_model_name = models.data[0].id if models.data else s.llm_model
+    except Exception:
+        llm_model_name = s.llm_model
+
     llm_client = instructor.from_openai(raw_openai, mode=instructor.Mode.MD_JSON)
+    llm_client.discovered_model = llm_model_name
 
     embedder_client = AsyncOpenAI(
         base_url=s.embedder_api_base_url,
         api_key=s.embedder_api_key,
     )
 
+    # Auto-discover embedder model name from vLLM
+    try:
+        emb_models = _asyncio.run(embedder_client.models.list())
+        embedder_model_name = emb_models.data[0].id if emb_models.data else s.embedder_model
+    except Exception:
+        embedder_model_name = s.embedder_model
+
     class _Embedder:
         async def embed(self, text: str) -> list[float]:
-            # Truncate to 1500 chars to fit the embedder's 512-token limit
             truncated_text = text[:1500]
             resp = await embedder_client.embeddings.create(
-                model=s.embedder_model, input=truncated_text
+                model=embedder_model_name, input=truncated_text
             )
             return list(resp.data[0].embedding)
 

@@ -43,7 +43,8 @@ from sec_graphrag.settings import get_settings
 
 
 async def _make_embedder() -> object:
-    """Build an async embedder pointing at vLLM (or OpenAI)."""
+    """Build an async embedder pointing at vLLM. Auto-discovers the model name."""
+
 
     s = get_settings()
     client = AsyncOpenAI(
@@ -51,11 +52,19 @@ async def _make_embedder() -> object:
         api_key=s.embedder_api_key,
     )
 
+    # Auto-discover the served model name from vLLM — ignores .env model name
+    try:
+        models = await client.models.list()
+        discovered_model = models.data[0].id if models.data else s.embedder_model
+        print(f"[embedder] Discovered model from vLLM: {discovered_model}")
+    except Exception as e:
+        discovered_model = s.embedder_model
+        print(f"[embedder] Could not auto-discover model ({e}), using .env: {discovered_model}")
+
     async def embed(text: str) -> list[float]:
-        # Truncate to 1500 chars (~400 BERT tokens) to fit the embedder's 512-token limit
         truncated = text[:1500]
         resp = await client.embeddings.create(
-            model=s.embedder_model,
+            model=discovered_model,
             input=truncated,
         )
         return list(resp.data[0].embedding)
@@ -68,16 +77,28 @@ async def _make_embedder() -> object:
 
 
 async def _make_llm_client() -> object:
-    """Build an instructor-wrapped async OpenAI client pointing at vLLM."""
+    """Build an instructor-wrapped async OpenAI client. Auto-discovers the model name."""
+
 
     s = get_settings()
     raw = AsyncOpenAI(
         base_url=s.llm_api_base_url,
         api_key=s.llm_api_key,
     )
-    # MD_JSON mode: instructor asks the model to output JSON in a ```json code block
-    # instead of using function calling. More reliable with smaller models like Granite.
-    return instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)
+
+    # Auto-discover the served model name from vLLM — ignores .env model name
+    try:
+        models = await raw.models.list()
+        discovered_model = models.data[0].id if models.data else s.llm_model
+        print(f"[llm] Discovered model from vLLM: {discovered_model}")
+    except Exception as e:
+        discovered_model = s.llm_model
+        print(f"[llm] Could not auto-discover model ({e}), using .env: {discovered_model}")
+
+    client = instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)
+    # Store the discovered model name on the client so graph.py and agent.py can use it
+    client.discovered_model = discovered_model
+    return client
 
 async def main() -> int:
     chunks_dir = ROOT / "data" / "chunks"
