@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
 # Launch vLLM serving IBM Granite-4.2-8b for LLM (extraction + synthesis).
 #
-# Includes ALL fixes discovered during debugging:
-#   - --tool-call-parser granite + --enable-auto-tool-choice (for instructor function calling)
-#   - --dtype bfloat16 (required for Granite 4.x hybrid Mamba-Transformer arch)
-#   - --trust-remote-code (for Granite 4.x custom modeling code)
-#   - Shared GPU memory budgeting (SHARED_GPU=1 caps at 65%)
+# Key flags:
+#   --tool-call-parser granite + --enable-auto-tool-choice (for instructor)
+#   --dtype bfloat16 (required for Granite 4.x hybrid Mamba-Transformer arch)
+#   --trust-remote-code (for Granite 4.x custom modeling code)
+#   SHARED_GPU=1 caps memory at 65% for single-GPU shared with embedder
 #
 # Usage:
-#   ./deploy/vllm-llm.sh                        # single GPU, standalone (90% VRAM)
-#   SHARED_GPU=1 ./deploy/vllm-llm.sh           # single GPU, shared with embedder (65% VRAM)
-#   TENSOR_PARALLEL=4 ./deploy/vllm-llm.sh      # 4-GPU tensor parallel
-#   TOOL_PARSER=hermes ./deploy/vllm-llm.sh     # fallback if granite parser unsupported
+#   ./deploy/vllm-llm.sh                        # standalone (90% VRAM)
+#   SHARED_GPU=1 ./deploy/vllm-llm.sh           # shared with embedder (65% VRAM)
+#   TOOL_PARSER=hermes ./deploy/vllm-llm.sh     # fallback parser
 
 set -euo pipefail
 
-MODEL="${MODEL:-granite-4.2-8b}"
+MODEL="${VLLM_LLM_MODEL:-ibm-granite/granite-4.2-8b}"
 PORT="${PORT:-8000}"
 TENSOR_PARALLEL="${TENSOR_PARALLEL:-1}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-8192}"
@@ -37,7 +36,6 @@ echo "  served-model-name:       ${SERVED_NAME}"
 echo "  dtype:                   bfloat16"
 echo "  tool-call-parser:        ${TOOL_PARSER}"
 echo "  enable-auto-tool-choice: true"
-echo "  trust-remote-code:       true"
 
 exec vllm serve "${MODEL}" \
   --port "${PORT}" \

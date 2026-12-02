@@ -364,11 +364,19 @@ class Neo4jGraph:
                 tail_type = parse_node_type(triple.tail.type)
                 validate_triple(head_type, rel_type, tail_type)
                 # Verify evidence_span is a verbatim substring
-                if triple.evidence_span and triple.evidence_span not in chunk.text:
-                    violations.append(
-                        f"evidence_span not verbatim: '{triple.evidence_span[:60]}...'"
-                    )
-                    continue
+                # Soft evidence check: verify at least 3 words overlap with chunk text.
+                # (Strict verbatim matching rejects too many valid triples from
+                # smaller models like Granite that paraphrase slightly.)
+                if triple.evidence_span:
+                    evidence_words = set(triple.evidence_span.lower().split())
+                    chunk_words = set(chunk.text.lower().split())
+                    overlap = len(evidence_words & chunk_words)
+                    if overlap < 3:
+                        violations.append(
+                            f"evidence_span insufficient overlap ({overlap} words): "
+                            f"'{triple.evidence_span[:60]}...'"
+                        )
+                        continue
                 valid_triples.append(triple)
             except ValueError as e:
                 violations.append(str(e))

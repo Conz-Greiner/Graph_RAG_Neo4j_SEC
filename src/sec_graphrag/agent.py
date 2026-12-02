@@ -145,8 +145,10 @@ async def generate_node(
             f"Please ensure every [n] citation refers to a chunk listed above.\n\n" + user_prompt
         )
 
-
-    response = await llm_client.chat.completions.create(
+    # Use the raw OpenAI client (llm_client.client) for free-text generation.
+    # The instructor wrapper requires response_model for structured output,
+    # but generation just needs a plain chat completion.
+    response = await llm_client.client.chat.completions.create(
         model=get_settings().llm_model_synthesis,
         messages=[
             {"role": "system", "content": GENERATE_SYSTEM_PROMPT},

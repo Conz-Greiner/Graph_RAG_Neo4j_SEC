@@ -17,7 +17,7 @@ friendly configuration panel instead of crashing.
 from __future__ import annotations
 
 from dotenv import load_dotenv
-load_dotenv()
+load_dotenv(override=True)
 import asyncio
 import re
 import sys
@@ -61,17 +61,17 @@ COMPANIES = ["AAPL", "NVDA", "MSFT", "TSLA"]
 
 # Node colors for the agraph visualization, by NodeType
 NODE_COLORS: dict[str, str] = {
-    NodeType.COMPANY.value: "#1f77b4",
-    NodeType.EXECUTIVE.value: "#2ca02c",
-    NodeType.RISK_FACTOR.value: "#d62728",
-    NodeType.COMPETITOR.value: "#ff7f0e",
-    NodeType.SUBSIDIARY.value: "#9467bd",
-    NodeType.SUPPLIER.value: "#8c564b",
-    NodeType.CUSTOMER.value: "#e377c2",
-    NodeType.PRODUCT.value: "#7f7f7f",
-    NodeType.FACILITY.value: "#bcbd22",
-    NodeType.GEOGRAPHY.value: "#17becf",
-    NodeType.METRIC.value: "#aec7e8",
+    NodeType.COMPANY.value: "#4FC3F7",        # bright blue
+    NodeType.EXECUTIVE.value: "#81C784",       # bright green
+    NodeType.RISK_FACTOR.value: "#EF5350",     # bright red
+    NodeType.COMPETITOR.value: "#FFB74D",      # bright orange
+    NodeType.SUBSIDIARY.value: "#BA68C8",      # bright purple
+    NodeType.SUPPLIER.value: "#A1887F",         # warm brown
+    NodeType.CUSTOMER.value: "#F48FB1",        # bright pink
+    NodeType.PRODUCT.value: "#90A4AE",         # light gray-blue
+    NodeType.FACILITY.value: "#D4E157",        # lime
+    NodeType.GEOGRAPHY.value: "#4DD0E1",       # bright cyan
+    NodeType.METRIC.value: "#FFF176",          # bright yellow
 }
 
 
@@ -121,6 +121,7 @@ def _init_state() -> None:
 
 
 def _run_agent_sync(query: str) -> dict[str, Any]:
+    """Run the async agent from sync Streamlit context."""
     from sec_graphrag.graph import Neo4jGraph
     from openai import AsyncOpenAI
     import instructor
@@ -140,7 +141,8 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
 
     class _Embedder:
         async def embed(self, text: str) -> list[float]:
-            truncated_text = text[:1500]       # fit embedder's 512-token limit
+            # Truncate to 1500 chars to fit the embedder's 512-token limit
+            truncated_text = text[:1500]
             resp = await embedder_client.embeddings.create(
                 model=s.embedder_model, input=truncated_text
             )
@@ -149,7 +151,12 @@ def _run_agent_sync(query: str) -> dict[str, Any]:
     graph = Neo4jGraph()
     try:
         result = asyncio.run(
-            run_agent(query, graph_db=graph, embedder=_Embedder(), llm_client=llm_client)
+            run_agent(
+                query,
+                graph_db=graph,
+                embedder=_Embedder(),
+                llm_client=llm_client,
+            )
         )
         return dict(result)
     finally:
@@ -264,21 +271,46 @@ def _build_subgraph(
 
 
 def _render_subgraph(retrieved: list[dict], citations: list[dict]) -> None:
-    """Render the streamlit-agraph visualization."""
+    """Render the streamlit-agraph visualization with a light background."""
     nodes, edges = _build_subgraph(retrieved, citations)
     if len(nodes) <= 1:
         st.info("No cited chunks to visualize.")
         return
 
+    # Light-background header explaining the color coding
+    st.markdown(
+        '<div style="background-color:#FFFFFF; border-radius:8px; padding:10px; '
+        'margin-bottom:10px; border:1px solid #ddd;">'
+        '<p style="color:#333; font-size:12px; margin:0;">'
+        '<b>Retrieved subgraph</b> — colored nodes = cited chunks '
+        '(red = Item 1A risk factors, blue = Item 7 MD&amp;A, yellow = metrics)'
+        '</p></div>',
+        unsafe_allow_html=True,
+    )
+
     config = Config(
         width="100%",
-        height=400,
+        height=450,
         directed=True,
         physics=True,
         hierarchical=False,
-        nodeHighlightColor="#fff",
-        highlightColor="#1f77b4",
+        nodeHighlightColor="#FFFDE7",
+        highlightColor="#FF6F00",
         collapsible=True,
+        node={
+            "labelProperty": "label",
+            "colorProperty": "color",
+            "fontSize": 14,
+            "fontColor": "#FFFFFF",
+            "strokeColor": "#FFFFFF",
+            "strokeWidth": 2,
+        },
+        link={
+            "labelProperty": "label",
+            "renderLabel": False,
+            "color": "#666666",
+            "strokeWidth": 2,
+        },
     )
     agraph(nodes=nodes, edges=edges, config=config)
 

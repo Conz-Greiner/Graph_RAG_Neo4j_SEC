@@ -19,8 +19,9 @@ Expected runtime: ~3 min for 295 chunks on a stable connection.
 Expected cost: ~$1-2 in OpenAI API usage (mostly gpt-4o-mini for extraction).
 """
 from __future__ import annotations
+
 from dotenv import load_dotenv
-load_dotenv()
+load_dotenv(override=True)
 import asyncio
 import json
 import sys
@@ -42,18 +43,20 @@ from sec_graphrag.settings import get_settings
 
 
 async def _make_embedder() -> object:
+    """Build an async embedder pointing at vLLM (or OpenAI)."""
 
     s = get_settings()
     client = AsyncOpenAI(
-        base_url=s.embedder_api_base_url,     # was: api_key=s.openai_api_key
+        base_url=s.embedder_api_base_url,
         api_key=s.embedder_api_key,
     )
 
     async def embed(text: str) -> list[float]:
-        truncated = text[:1500]               # fit embedder's 512-token limit
+        # Truncate to 1500 chars (~400 BERT tokens) to fit the embedder's 512-token limit
+        truncated = text[:1500]
         resp = await client.embeddings.create(
             model=s.embedder_model,
-            input=truncated,                   # was: input=text
+            input=truncated,
         )
         return list(resp.data[0].embedding)
 
@@ -65,13 +68,16 @@ async def _make_embedder() -> object:
 
 
 async def _make_llm_client() -> object:
+    """Build an instructor-wrapped async OpenAI client pointing at vLLM."""
 
     s = get_settings()
     raw = AsyncOpenAI(
-        base_url=s.llm_api_base_url,          # was: api_key=s.openai_api_key
+        base_url=s.llm_api_base_url,
         api_key=s.llm_api_key,
     )
-    return instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)  # was: no mode specified
+    # MD_JSON mode: instructor asks the model to output JSON in a ```json code block
+    # instead of using function calling. More reliable with smaller models like Granite.
+    return instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)
 
 async def main() -> int:
     chunks_dir = ROOT / "data" / "chunks"

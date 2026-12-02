@@ -7,7 +7,7 @@
 #   Embedder (125m, bf16):          15% = ~7GB
 #   CUDA context + system:          20% = ~9GB
 #
-# Includes pre-flight checks + crash diagnostics.
+# Embedder uses port 8002 (NOT 8001 — nginx occupies 8001 on runpod).
 #
 # Usage:
 #   ./deploy/vllm-single-gpu.sh
@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-# --- Pre-flight: verify vLLM is installed ---
+# Pre-flight: verify vLLM is installed
 if ! command -v vllm &>/dev/null; then
   echo "ERROR: 'vllm' command not found."
   echo "Install it:  pip install vllm"
@@ -54,7 +54,7 @@ LLM_PID=$!
 PIDS+=("$LLM_PID")
 echo "  PID: $LLM_PID, log: ${LLM_LOG}"
 
-echo "=== Launching Granite embedder on port 8001 (15% GPU memory) ==="
+echo "=== Launching Granite embedder on port 8002 (15% GPU memory) ==="
 SHARED_GPU=1 EMBEDDER_PORT=8002 bash "${SCRIPT_DIR}/vllm-embedder.sh" >> "${EMBEDDER_LOG}" 2>&1 &
 EMB_PID=$!
 PIDS+=("$EMB_PID")
@@ -99,7 +99,7 @@ echo "(vLLM takes 2-4 min on first run to download + load)"
 echo ""
 echo "Health checks (in another terminal once 'Application startup complete' appears):"
 echo "  curl http://localhost:8000/v1/models    # LLM — should show granite-4.2-8b"
-echo "  curl http://localhost:8001/v1/models    # embedder — should show granite-embedding"
+echo "  curl http://localhost:8002/v1/models    # embedder — should show granite-embedding"
 echo ""
 echo "Tail logs:"
 echo "  tail -f ${LLM_LOG}"
