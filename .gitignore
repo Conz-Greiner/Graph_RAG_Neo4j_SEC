@@ -1,3 +1,4 @@
+
 skills/
 node_modules/
 .idea
@@ -5,3 +6,42 @@ node_modules/
 .idea/*
 
 .env
+=======
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Env / secrets
+.env
+.env.local
+.env.*.local
+
+# Project runtime caches
+data/_cache/
+reports/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
