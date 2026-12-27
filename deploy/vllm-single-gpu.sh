@@ -1,110 +1,68 @@
 #!/usr/bin/env bash
-# Launch BOTH the Granite LLM and embedder on a SINGLE GPU.
-# Designed for 40-48GB VRAM GPUs (A40, A100-40GB, A6000).
+# Run BOTH models on ONE GPU (e.g. an A40 with 46 GB VRAM).
 #
-# Memory budget (46GB A40):
-#   LLM (Granite 4.2-8b, bf16):    65% = ~30GB
-#   Embedder (125m, bf16):          15% = ~7GB
-#   CUDA context + system:          20% = ~9GB
+# Memory budget for a 46 GB card (fractions are of total VRAM):
+#   LLM (8B, bf16 weights ~16 GB + KV cache + activations)   65%  ~30 GB
+#   Embedder (125M params — tiny; but vLLM preallocates)      15%  ~7 GB
+#   CUDA context, NCCL, OS/display, headroom                  20%  ~9 GB
 #
-# Embedder uses port 8002 (NOT 8001 — nginx occupies 8001 on runpod).
+# On a bigger card (A100/H100 80 GB) raise the LLM fraction to ~0.85 and
+# drop the embedder to 0.05; on a smaller card (24 GB) the 8B model at 65%
+# no longer fits comfortably — use granite dense ~3B or serve on 2 GPUs.
 #
-# Usage:
-#   ./deploy/vllm-single-gpu.sh
-#   CUDA_VISIBLE_DEVICES=0 ./deploy/vllm-single-gpu.sh
-
+# The script starts both servers in the background, tails them until their
+# /v1/models endpoints answer, and prints the endpoint URLs to wire into
+# .env (Python pipeline) and ui/.env (Next.js runtime):
+#   OPENAI_BASE_URL=http://localhost:8000/v1   LLM_API_BASE_URL=http://localhost:8000/v1
+#   EMBEDDING_BASE_URL=http://localhost:8002/v1 EMBEDDER_API_BASE_URL=http://localhost:8002/v1
 set -euo pipefail
 
-# Pre-flight: verify vLLM is installed
-if ! command -v vllm &>/dev/null; then
-  echo "ERROR: 'vllm' command not found."
-  echo "Install it:  pip install vllm"
-  exit 1
-fi
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LLM_PORT="${LLM_PORT:-8000}"
+EMBEDDER_PORT="${EMBEDDER_PORT:-8002}"
+LLM_LOG="$(mktemp -t vllm-llm-XXXX.log)"
+EMB_LOG="$(mktemp -t vllm-emb-XXXX.log)"
 
-echo "vLLM found: $(vllm --version 2>&1 || echo 'version unknown')"
-echo ""
+echo "[single-gpu] starting LLM (port $LLM_PORT) ..."
+bash "$HERE/vllm-llm.sh" >"$LLM_LOG" 2>&1 &
+LLM_PID=$!
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LLM_LOG="/tmp/vllm-llm.log"
-EMBEDDER_LOG="/tmp/vllm-embedder.log"
-
-# Clear old logs
-: > "$LLM_LOG"
-: > "$EMBEDDER_LOG"
-
-PIDS=()
+echo "[single-gpu] starting embedder (port $EMBEDDER_PORT) ..."
+bash "$HERE/vllm-embedder.sh" >"$EMB_LOG" 2>&1 &
+EMB_PID=$!
 
 cleanup() {
-  echo ""
-  echo "Shutting down vLLM servers..."
-  for pid in "${PIDS[@]:-}"; do
-    if kill -0 "$pid" 2>/dev/null; then
-      kill "$pid" 2>/dev/null || true
-    fi
-  done
-  wait 2>/dev/null || true
-  echo "Stopped."
+  kill "$LLM_PID" "$EMB_PID" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
-echo "=== Launching Granite LLM on port 8000 (65% GPU memory) ==="
-SHARED_GPU=1 PORT=8000 bash "${SCRIPT_DIR}/vllm-llm.sh" >> "${LLM_LOG}" 2>&1 &
-LLM_PID=$!
-PIDS+=("$LLM_PID")
-echo "  PID: $LLM_PID, log: ${LLM_LOG}"
+wait_for() {  # wait_for <name> <port> <logfile> <pid>
+  local name="$1" port="$2" log="$3" pid="$4"
+  for _ in $(seq 1 120); do  # up to ~2 min for weights to download/compile
+    if curl -sf "http://localhost:$port/v1/models" >/dev/null 2>&1; then
+      echo "[single-gpu] $name is up on port $port"
+      return 0
+    fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "[single-gpu] $name process died. Last log lines:" >&2
+      tail -n 40 "$log" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  echo "[single-gpu] $name did not become healthy in time. Log: $log" >&2
+  return 1
+}
 
-echo "=== Launching Granite embedder on port 8002 (15% GPU memory) ==="
-SHARED_GPU=1 EMBEDDER_PORT=8002 bash "${SCRIPT_DIR}/vllm-embedder.sh" >> "${EMBEDDER_LOG}" 2>&1 &
-EMB_PID=$!
-PIDS+=("$EMB_PID")
-echo "  PID: $EMB_PID, log: ${EMBEDDER_LOG}"
-
-echo ""
-echo "Waiting 40 seconds for initial startup..."
-sleep 40
-
-# Check if either process died during startup
-DEAD=()
-kill -0 "$LLM_PID" 2>/dev/null || DEAD+=("LLM")
-kill -0 "$EMB_PID" 2>/dev/null || DEAD+=("Embedder")
-
-if [ ${#DEAD[@]} -gt 0 ]; then
+if wait_for "LLM" "$LLM_PORT" "$LLM_LOG" "$LLM_PID" &&
+   wait_for "embedder" "$EMBEDDER_PORT" "$EMB_LOG" "$EMB_PID"; then
   echo ""
-  echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-  echo "ERROR: ${DEAD[*]} process(es) died during startup."
-  echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+  echo "[single-gpu] both endpoints healthy:"
+  echo "    LLM:       http://localhost:$LLM_PORT/v1"
+  echo "    Embedder:   http://localhost:$EMBEDDER_PORT/v1"
   echo ""
-  if [[ " ${DEAD[@]} " =~ " LLM " ]]; then
-    echo "=== Last 40 lines of LLM log (${LLM_LOG}) ==="
-    tail -40 "$LLM_LOG" 2>/dev/null || echo "(no log)"
-    echo ""
-  fi
-  if [[ " ${DEAD[@]} " =~ " Embedder " ]]; then
-    echo "=== Last 40 lines of Embedder log (${EMBEDDER_LOG}) ==="
-    tail -40 "$EMBEDDER_LOG" 2>/dev/null || echo "(no log)"
-    echo ""
-  fi
-  echo "Common fixes:"
-  echo "  - 'unknown tool call parser' → edit vllm-llm.sh: TOOL_PARSER=hermes"
-  echo "  - 'out of memory'           → edit vllm-llm.sh: MAX_MODEL_LEN=4096"
-  echo "  - 'model not found'         → verify at https://huggingface.co/ibm-granite"
-  echo "  - 'architecture not supported' → pip install --upgrade vllm"
+  echo "[single-gpu] logs: $LLM_LOG , $EMB_LOG  (Ctrl-C stops both servers)"
+  wait
+else
   exit 1
 fi
-
-echo ""
-echo "Both processes alive after 40s. Model loading..."
-echo "(vLLM takes 2-4 min on first run to download + load)"
-echo ""
-echo "Health checks (in another terminal once 'Application startup complete' appears):"
-echo "  curl http://localhost:8000/v1/models    # LLM — should show granite-4.2-8b"
-echo "  curl http://localhost:8002/v1/models    # embedder — should show granite-embedding"
-echo ""
-echo "Tail logs:"
-echo "  tail -f ${LLM_LOG}"
-echo "  tail -f ${EMBEDDER_LOG}"
-echo ""
-echo "Press Ctrl+C to stop both servers."
-
-wait

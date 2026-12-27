@@ -24,16 +24,14 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from langgraph.graph import END, START, StateGraph
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
 
 from sec_graphrag.citation import validate_citations
 from sec_graphrag.models import RetrievedChunk
 from sec_graphrag.retrieve import retrieve as do_retrieve
 from sec_graphrag.retrieve import route_query
 from sec_graphrag.telemetry import observe
-from sec_graphrag.settings import get_settings
-
 
 MAX_ITERATIONS = 2  # max generation retries before refusing
 
@@ -141,25 +139,20 @@ async def generate_node(
     user_prompt = f"Question: {state['query']}\n\nContext:\n{context}\n\nAnswer:"
     if iterations > 0:
         user_prompt = (
-            f"Your previous answer failed citation validation. "
-            f"Please ensure every [n] citation refers to a chunk listed above.\n\n" + user_prompt
+            "Your previous answer failed citation validation. "
+            "Please ensure every [n] citation refers to a chunk listed above.\n\n" + user_prompt
         )
 
-    # Use the raw OpenAI client (llm_client.client) for free-text generation.
-    # The instructor wrapper requires response_model for structured output,
-    # but generation just needs a plain chat completion.
-    # Use the auto-discovered model name if available, fall back to .env
-    _model = getattr(llm_client, 'discovered_model', None) or get_settings().llm_model_synthesis
-    response = await llm_client.client.chat.completions.create(
-        model=_model,
+    from sec_graphrag.settings import get_settings
+
+    model = get_settings().synthesis_model
+    response = await llm_client.chat.completions.create(
+        model=model,
         messages=[
             {"role": "system", "content": GENERATE_SYSTEM_PROMPT},
             {"role": "user", "content": user_prompt},
         ],
         temperature=0.0,
-
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-        max_tokens=2048,
     )
     draft = response.choices[0].message.content if hasattr(response, "choices") else response
     return {

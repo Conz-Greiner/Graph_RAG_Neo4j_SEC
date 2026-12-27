@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import date
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, computed_field
@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, computed_field
 CHUNK_NAMESPACE = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 
 
-class ItemSection(str, Enum):
+class ItemSection(StrEnum):
     """SEC 10-K sections we ingest. Only Items 1A and 7 are graph-worthy."""
 
     ITEM_1A = "ITEM_1A"  # Risk Factors

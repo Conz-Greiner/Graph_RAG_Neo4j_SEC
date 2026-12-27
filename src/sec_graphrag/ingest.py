@@ -17,13 +17,12 @@ Item-boundary detection tolerates the HTML quirks common in SEC filings:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import time
 import warnings
-from typing import Any
 
-from bs4 import BeautifulSoup
-from bs4 import XMLParsedAsHTMLWarning
+from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from sec_graphrag.models import FilingMeta, ItemSection, SECChunk
 
@@ -60,11 +59,9 @@ def _ensure_identity() -> None:
     except Exception:  # noqa: BLE001
         # Settings not configured (missing OPENAI_API_KEY etc.); fall back to env
         return
-    try:
-        set_identity(identity)
-    except Exception:  # noqa: BLE001
+    with contextlib.suppress(Exception):  # noqa: BLE001
         # set_identity may complain if already set; that's fine
-        pass
+        set_identity(identity)
 
 
 # --- Rate limiting -----------------------------------------------------------
@@ -282,10 +279,9 @@ def chunk_item(
         if char_start == -1:
             char_start = 0
         last_pos = text.find(current[-1], char_start + len(current[0]))
-        if last_pos == -1:
-            char_end = char_start + len(chunk_text)
-        else:
-            char_end = last_pos + len(current[-1])
+        char_end = (
+            char_start + len(chunk_text) if last_pos == -1 else last_pos + len(current[-1])
+        )
 
         chunks.append(
             SECChunk(

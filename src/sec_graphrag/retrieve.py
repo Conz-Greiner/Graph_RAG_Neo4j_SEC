@@ -21,21 +21,21 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
-from sec_graphrag.models import RetrievedChunk, RetrievalResult
+from sec_graphrag.models import RetrievalResult, RetrievedChunk
 from sec_graphrag.telemetry import observe
 
 
-class QueryType(str, Enum):
+class QueryType(StrEnum):
     HOP0_FACTUAL = "HOP0_FACTUAL"
     HOP1_RELATIONAL = "HOP1_RELATIONAL"
     HOP2_MULTI_HOP = "HOP2_MULTI_HOP"
     AMBIGUOUS = "AMBIGUOUS"
 
 
-class RetrievalPath(str, Enum):
+class RetrievalPath(StrEnum):
     VECTOR = "VECTOR"
     GRAPH = "GRAPH"
     HYBRID = "HYBRID"
@@ -223,7 +223,6 @@ async def retrieve(
     elif path == RetrievalPath.HYBRID:
         # Run vector + graph in parallel, then RRF
         company = _extract_company(query)
-        keywords = _extract_keywords(query)
 
         async def _vector_path() -> list[RetrievedChunk]:
             emb = await _embed(query, embedder)

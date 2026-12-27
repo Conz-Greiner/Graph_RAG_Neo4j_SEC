@@ -5,8 +5,6 @@ contracts only. The fetcher is not tested here (it requires live EDGAR).
 """
 from __future__ import annotations
 
-import pytest
-
 from sec_graphrag.ingest import chunk_item, html_to_text, parse_items
 from sec_graphrag.models import ItemSection, SECChunk
 

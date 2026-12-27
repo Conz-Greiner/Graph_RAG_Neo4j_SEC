@@ -4,26 +4,45 @@ Usage:
     uv run python scripts/load_graph.py
 
 Reads `data/chunks/*.jsonl`, and for each chunk:
-  1. Computes an embedding via OpenAI text-embedding-3-small.
+  1. Computes an embedding via the configured embedding endpoint.
   2. MERGEs the chunk + embedding into Neo4j.
-  3. Calls the extraction LLM (gpt-4o-mini) constrained to the closed ontology.
+  3. Calls the extraction LLM constrained to the closed ontology.
   4. MERGEs the entities and triples into Neo4j with full provenance.
 
 Idempotent: re-running MERGEs existing nodes/edges instead of duplicating.
+
+Two model backends, switched purely by .env:
+
+  A) Hosted OpenAI (default):
+       OPENAI_API_KEY=sk-...           EMBEDDING_MODEL=text-embedding-3-small
+       EMBEDDING_DIM=1536             EXTRACTION_MODEL=gpt-4o-mini
+
+  B) Local vLLM (Granite) — zero external API calls, needs a GPU box with
+     the models served by `deploy/vllm-llm.sh` + `deploy/vllm-embedder.sh`:
+       OPENAI_API_KEY=vllm-dummy
+       OPENAI_BASE_URL=http://localhost:8000/v1       # LLM + extraction
+       EMBEDDING_BASE_URL=http://localhost:8002/v1     # embedder server
+       EXTRACTION_MODEL=granite-4.2-8b                 # (or vLLM's served name)
+       EMBEDDING_MODEL=granite-embedding-125m-english
+       EMBEDDING_DIM=768
+       EMBEDDING_MAX_CHARS=1500    # granite embedder has a 512-token window
+       EVIDENCE_OVERLAP_WORDS=3    # Granite paraphrases evidence spans
+     In this mode the instructor client is switched to MD_JSON mode, which
+     prompts the model to emit JSON in a fenced code block — Granite does
+     not reliably support OpenAI-style tool/function-calling.
 
 Requirements:
   - .env must contain OPENAI_API_KEY, NEO4J_URI, NEO4J_PASSWORD
   - data/chunks/*.jsonl must exist (run scripts/fetch_filings.py first)
 
-Expected runtime: ~3 min for 295 chunks on a stable connection.
-Expected cost: ~$1-2 in OpenAI API usage (mostly gpt-4o-mini for extraction).
+Expected runtime: ~3 min for 295 chunks on a stable connection (hosted) or
+however fast your local GPU serves 295 extraction calls (an A40 does it in
+roughly 10-15 min with an 8B model at 65% memory share).
+Expected cost: ~$1-2 in OpenAI API usage, or $0 in local mode.
 """
 from __future__ import annotations
 
-from dotenv import load_dotenv
-load_dotenv(override=True)
 import asyncio
-import json
 import sys
 import time
 from pathlib import Path
@@ -35,37 +54,34 @@ from sec_graphrag.graph import Neo4jGraph  # noqa: E402
 from sec_graphrag.models import SECChunk  # noqa: E402
 from sec_graphrag.ontology import OntologyViolationError  # noqa: E402
 from sec_graphrag.telemetry import flush as flush_telemetry  # noqa: E402
-from openai import AsyncOpenAI
-from sec_graphrag.settings import get_settings
-import instructor
-from openai import AsyncOpenAI
-from sec_graphrag.settings import get_settings
 
 
 async def _make_embedder() -> object:
-    """Build an async embedder pointing at vLLM. Auto-discovers the model name."""
+    """Build an async embedder against the configured endpoint.
 
+    Honors EMBEDDING_BASE_URL (the embedder runs as its own vLLM server in
+    local mode, port 8002) and EMBEDDING_MAX_CHARS — granite-embedding-
+    125m-english only has a 512-token context window, so inputs are
+    truncated to 1500 chars in local mode.
+    """
+    from openai import AsyncOpenAI
+
+    from sec_graphrag.settings import get_settings
 
     s = get_settings()
-    client = AsyncOpenAI(
-        base_url=s.embedder_api_base_url,
-        api_key=s.embedder_api_key,
-    )
+    kwargs: dict = {"api_key": s.openai_api_key}
+    emb_base = s.embedding_base_url or s.openai_base_url
+    if emb_base:
+        kwargs["base_url"] = emb_base
+    client = AsyncOpenAI(**kwargs)
 
-    # Auto-discover the served model name from vLLM — ignores .env model name
-    try:
-        models = await client.models.list()
-        discovered_model = models.data[0].id if models.data else s.embedder_model
-        print(f"[embedder] Discovered model from vLLM: {discovered_model}")
-    except Exception as e:
-        discovered_model = s.embedder_model
-        print(f"[embedder] Could not auto-discover model ({e}), using .env: {discovered_model}")
+    max_chars = s.embedding_max_chars
 
     async def embed(text: str) -> list[float]:
-        truncated = text[:1500]
+        input_text = text[:max_chars] if max_chars > 0 else text
         resp = await client.embeddings.create(
-            model=discovered_model,
-            input=truncated,
+            model=s.embedding_model,
+            input=input_text,
         )
         return list(resp.data[0].embedding)
 
@@ -77,28 +93,27 @@ async def _make_embedder() -> object:
 
 
 async def _make_llm_client() -> object:
-    """Build an instructor-wrapped async OpenAI client. Auto-discovers the model name."""
+    """Build an instructor-wrapped async client for structured extraction.
 
+    Local vLLM mode: Granite models don't reliably support OpenAI-style
+    function calling, so the client is created with instructor's MD_JSON
+    mode — the model is prompted to emit the schema as JSON in a fenced
+    code block, which `instructor` parses deterministically.
+    """
+    import instructor
+    from openai import AsyncOpenAI
+
+    from sec_graphrag.settings import get_settings
 
     s = get_settings()
-    raw = AsyncOpenAI(
-        base_url=s.llm_api_base_url,
-        api_key=s.llm_api_key,
-    )
+    kwargs: dict = {"api_key": s.openai_api_key}
+    if s.openai_base_url:
+        kwargs["base_url"] = s.openai_base_url
+    raw = AsyncOpenAI(**kwargs)
+    if s.openai_base_url:
+        return instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)
+    return instructor.from_openai(raw)
 
-    # Auto-discover the served model name from vLLM — ignores .env model name
-    try:
-        models = await raw.models.list()
-        discovered_model = models.data[0].id if models.data else s.llm_model
-        print(f"[llm] Discovered model from vLLM: {discovered_model}")
-    except Exception as e:
-        discovered_model = s.llm_model
-        print(f"[llm] Could not auto-discover model ({e}), using .env: {discovered_model}")
-
-    client = instructor.from_openai(raw, mode=instructor.Mode.MD_JSON)
-    # Store the discovered model name on the client so graph.py and agent.py can use it
-    client.discovered_model = discovered_model
-    return client
 
 async def main() -> int:
     chunks_dir = ROOT / "data" / "chunks"

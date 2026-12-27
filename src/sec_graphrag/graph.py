@@ -16,15 +16,14 @@ Design principles:
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from neo4j import AsyncGraphDatabase
-from sec_graphrag.settings import get_settings
+
 from sec_graphrag.models import (
-    ExtractionResult,
-    ExtractedEntity,
     ExtractedTriple,
-    ItemSection,
+    ExtractionResult,
     SECChunk,
 )
 from sec_graphrag.ontology import (
@@ -38,7 +37,6 @@ from sec_graphrag.ontology import (
 )
 from sec_graphrag.telemetry import observe
 
-
 # ---------------------------------------------------------------------------
 # Cypher templates — parameterized, never string-interpolated.
 # ---------------------------------------------------------------------------
@@ -51,14 +49,16 @@ CONSTRAINTS_CYPHER = [
     "CREATE CONSTRAINT entity_unique IF NOT EXISTS FOR (e:Entity) REQUIRE (e.name, e.type) IS UNIQUE",
 ]
 
-from sec_graphrag.settings import get_settings
-
-VECTOR_INDEX_CYPHER = f"""
+# NOTE: `vector.dimensions` is filled from Settings.embedding_dim at schema
+# creation time (1536 for text-embedding-3-small, 768 for granite-embedding).
+# If you reload with a DIFFERENT embedder, drop the old index first —
+# `scripts/clean_neo4j.py` does exactly that.
+VECTOR_INDEX_TEMPLATE = """
 CREATE VECTOR INDEX chunk_embeddings IF NOT EXISTS
 FOR (c:Chunk) ON (c.embedding)
 OPTIONS {{
   indexConfig: {{
-    `vector.dimensions`: {get_settings().embedder_dimensions},
+    `vector.dimensions`: {dim},
     `vector.similarity_function`: 'cosine'
   }}
 }}
@@ -243,6 +243,35 @@ RULES:
 
 
 # ---------------------------------------------------------------------------
+# Evidence grounding check
+# ---------------------------------------------------------------------------
+
+_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+
+
+def _evidence_supported(evidence_span: str, chunk_text: str, min_overlap: int) -> bool:
+    """Check that an extraction's evidence_span is grounded in the chunk text.
+
+    - `min_overlap == 0` (strict, the OpenAI default): the span must appear
+      VERBATIM in the chunk. GPT models follow the "quote exactly" prompt
+      instruction well, so anything less is treated as a hallucination.
+    - `min_overlap > 0` (relaxed, for local Granite models): at least N of
+      the span's words must appear in the chunk. Granite paraphrases its
+      evidence spans, so a verbatim check would discard nearly every valid
+      triple; a >=3-word overlap keeps the hallucination guard while
+      tolerating paraphrase.
+    """
+    if min_overlap <= 0:
+        return evidence_span in chunk_text
+    span_words = _WORD_RE.findall(evidence_span.lower())
+    if not span_words:
+        return True
+    chunk_words = set(_WORD_RE.findall(chunk_text.lower()))
+    overlap = sum(1 for w in span_words if w in chunk_words)
+    return overlap >= min_overlap
+
+
+# ---------------------------------------------------------------------------
 # Neo4jGraph class
 # ---------------------------------------------------------------------------
 
@@ -279,7 +308,7 @@ class Neo4jGraph:
         if self._owns_driver:
             await self._driver.close()
 
-    async def __aenter__(self) -> "Neo4jGraph":
+    async def __aenter__(self) -> Neo4jGraph:
         return self
 
     async def __aexit__(self, *exc: Any) -> None:
@@ -291,12 +320,17 @@ class Neo4jGraph:
         """Create uniqueness constraints and the vector index.
 
         Idempotent — safe to call on every load. Required before any
-        MERGE on Chunk/Entity or any vector search.
+        MERGE on Chunk/Entity or any vector search. The vector index
+        dimensionality comes from `Settings.embedding_dim` so the same code
+        serves text-embedding-3-small (1536) and granite-embedding (768).
         """
+        from sec_graphrag.settings import get_settings
+
+        dim = get_settings().embedding_dim
         async with self._driver.session() as session:
             for cypher in CONSTRAINTS_CYPHER:
                 await session.run(cypher)
-            await session.run(VECTOR_INDEX_CYPHER)
+            await session.run(VECTOR_INDEX_TEMPLATE.format(dim=dim))
 
     # --- Chunk loading ------------------------------------------------------
 
@@ -326,20 +360,26 @@ class Neo4jGraph:
     ) -> ExtractionResult:
         """Extract entities and triples from a chunk via the LLM.
 
-        `llm_client` must be an `instructor`-wrapped async OpenAI client
-        (i.e. `instructor.from_openai(AsyncOpenAI(...))`). It must support
+        `llm_client` must be an `instructor`-wrapped async OpenAI-compatible
+        client (i.e. `instructor.from_openai(AsyncOpenAI(...))`) — hosted
+        OpenAI or a local vLLM server, both work. It must support
         `await llm_client.chat.completions.create(response_model=..., ...)`.
 
         Post-validation: every triple is checked against ALLOWED_TRIPLES.
         Violations are collected and a single OntologyViolationError is
         raised listing all violations; the caller decides whether to skip
         the chunk or abort the load.
-        """
 
-        # Use the auto-discovered model name if available, fall back to .env
-        _model = getattr(llm_client, 'discovered_model', None) or get_settings().llm_model
+        The model name and evidence-check strictness come from Settings:
+        hosted OpenAI uses `extraction_model` (default gpt-4o-mini) with a
+        verbatim evidence_span check; local Granite runs set
+        `EVIDENCE_OVERLAP_WORDS=3` because Granite paraphrases evidence.
+        """
+        from sec_graphrag.settings import get_settings
+
+        s = get_settings()
         result = await llm_client.chat.completions.create(
-            model=_model,
+            model=s.extraction_model,
             response_model=ExtractionResult,
             messages=[
                 {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
@@ -351,34 +391,30 @@ class Neo4jGraph:
                 },
             ],
             temperature=0.0,
-
-            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-            max_tokens=4096,
         )
 
         # Validate every triple against the closed ontology.
         violations: list[str] = []
         valid_triples: list[ExtractedTriple] = []
+        min_overlap = s.evidence_overlap_words
         for triple in result.triples:
             try:
                 head_type = parse_node_type(triple.head.type)
                 rel_type = parse_relation_type(triple.relation)
                 tail_type = parse_node_type(triple.tail.type)
                 validate_triple(head_type, rel_type, tail_type)
-                # Verify evidence_span is a verbatim substring
-                # Soft evidence check: verify at least 3 words overlap with chunk text.
-                # (Strict verbatim matching rejects too many valid triples from
-                # smaller models like Granite that paraphrase slightly.)
-                if triple.evidence_span:
-                    evidence_words = set(triple.evidence_span.lower().split())
-                    chunk_words = set(chunk.text.lower().split())
-                    overlap = len(evidence_words & chunk_words)
-                    if overlap < 3:
-                        violations.append(
-                            f"evidence_span insufficient overlap ({overlap} words): "
-                            f"'{triple.evidence_span[:60]}...'"
-                        )
-                        continue
+                # Verify the evidence_span is actually grounded in the chunk:
+                #   - strict mode (min_overlap == 0): verbatim substring check
+                #   - relaxed mode (min_overlap > 0): at least N evidence words
+                #     appear in the chunk text (Granite paraphrases evidence)
+                if triple.evidence_span and not _evidence_supported(
+                    triple.evidence_span, chunk.text, min_overlap
+                ):
+                    violations.append(
+                        f"evidence_span not grounded in chunk: "
+                        f"'{triple.evidence_span[:60]}...'"
+                    )
+                    continue
                 valid_triples.append(triple)
             except ValueError as e:
                 violations.append(str(e))

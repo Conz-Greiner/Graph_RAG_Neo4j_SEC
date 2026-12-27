@@ -7,19 +7,16 @@ machine.
 """
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import pytest
 
 from sec_graphrag.agent import (
-    AgentState,
     MAX_ITERATIONS,
     REFUSAL_MESSAGE,
     run_agent,
 )
 from sec_graphrag.models import RetrievedChunk
-
 
 # ---------------------------------------------------------------------------
 # Mocks
@@ -46,7 +43,7 @@ class MockLLMClient:
         outer = self
 
         class _Completions:
-            async def create(self_inner, **kwargs: Any) -> MockLLMResponse:
+            async def create(self, **kwargs: Any) -> MockLLMResponse:
                 outer.call_count += 1
                 content = outer.scripts.pop(0) if outer.scripts else REFUSAL_MESSAGE
                 return MockLLMResponse(content)

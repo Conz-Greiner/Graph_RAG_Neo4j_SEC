@@ -20,8 +20,8 @@ trace of the calling function.
 """
 from __future__ import annotations
 
+import contextlib
 from functools import lru_cache
-from typing import Any
 
 from langfuse import Langfuse, observe
 
@@ -73,7 +73,5 @@ def flush() -> None:
     """Flush any pending spans to Langfuse. Call at process exit."""
     client = _get_langfuse_client()
     if client is not None:
-        try:
+        with contextlib.suppress(Exception):  # noqa: BLE001
             client.flush()
-        except Exception:  # noqa: BLE001
-            pass

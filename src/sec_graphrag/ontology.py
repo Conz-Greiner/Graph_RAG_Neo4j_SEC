@@ -14,10 +14,10 @@ enforces it deterministically after the LLM responds.
 """
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class NodeType(str, Enum):
+class NodeType(StrEnum):
     """Closed vocabulary of node types in the SEC 10-K knowledge graph."""
 
     COMPANY = "COMPANY"
@@ -33,7 +33,7 @@ class NodeType(str, Enum):
     METRIC = "METRIC"
 
 
-class RelationType(str, Enum):
+class RelationType(StrEnum):
     """Closed vocabulary of relation types between nodes."""
 
     EXPOSED_TO_RISK = "EXPOSED_TO_RISK"

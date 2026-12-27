@@ -1,47 +1,41 @@
+# secrets / env
+.env
+.env.local
+ui/.env
+ui/.env.local
 
-skills/
+# python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# jupyter
+.ipynb_checkpoints/
+notebooks/.ipynb_checkpoints/
+
+# reports / data artifacts
+reports/
+*.log
+
+# node (ui/)
 node_modules/
+ui/.next/
+ui/next-env.d.ts
+ui/out/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
 .idea
 .idea/
 .idea/*
-
-.env
-=======
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-build/
-dist/
-.eggs/
-
-# Virtual envs
-.venv/
-venv/
-env/
-
-# Tool caches
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-.ipynb_checkpoints/
-
-# Env / secrets
-.env
-.env.local
-.env.*.local
-
-# Project runtime caches
-data/_cache/
-reports/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# IDE
-.vscode/
-.idea/
-*.swp
 

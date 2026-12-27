@@ -1,42 +1,32 @@
 #!/usr/bin/env bash
-# Launch vLLM serving IBM Granite embedding model (768-dim vectors).
+# Serve the embedding model (IBM granite-embedding-125m-english) with vLLM.
 #
-# Key flags:
-#   --runner pooling (NOT --task embed, removed in vLLM 0.7+)
-#   --max-model-len 512 (model's native limit; BERT-based)
-#   --served-model-name granite-embedding (MUST match EMBEDDER_MODEL in .env)
-#   SHARED_GPU=1 caps memory at 15%
+# Usage:            ./vllm-embedder.sh [--gpu-memory-fraction 0.15] [--port 8002]
+# Requirements:      same as vllm-llm.sh; can share the same physical GPU.
 #
-# Usage:
-#   ./deploy/vllm-embedder.sh                  # standalone (50% VRAM)
-#   SHARED_GPU=1 ./deploy/vllm-embedder.sh    # shared with LLM (15% VRAM)
-
+# Non-obvious flags (see docs/adr/0004-local-vllm-models.md):
+#   --runner pooling
+#       vLLM >= 0.10 runs embedding models through the "pooling" runner.
+#       The older `--task embed` spelling is deprecated and warns/fails on
+#       newer builds — if you are on an older vLLM, replace
+#       `--runner pooling` with `--task embed`.
+#   --max-model-len 512
+#       granite-embedding-125m-english's native context window. Inputs
+#       longer than this fail the request; the query side therefore
+#       truncates embedding inputs to 1500 characters (~under 512 tokens).
+#
+# Port 8002, not 8001: 8001 is reserved by nginx on many GPU boxes.
 set -euo pipefail
 
-MODEL="${VLLM_EMBEDDER_MODEL:-ibm-granite/granite-embedding-125m-english}"
+MODEL_REPO="${EMBEDDER_MODEL_REPO:-ibm-granite/granite-embedding-125m-english}"
+SERVED_NAME="${EMBEDDER_SERVED_NAME:-granite-embedding-125m-english}"
 PORT="${EMBEDDER_PORT:-8002}"
-MAX_MODEL_LEN="${EMBEDDER_MAX_MODEL_LEN:-512}"
-SERVED_NAME="${EMBEDDER_SERVED_NAME:-granite-embedding}"
+GPU_FRACTION="${EMBEDDER_GPU_FRACTION:-0.15}"
 
-if [ "${SHARED_GPU:-0}" = "1" ]; then
-  GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.15}"
-else
-  GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.50}"
-fi
-
-echo "Launching vLLM embedding server: ${MODEL}"
-echo "  port:              ${PORT}"
-echo "  max-model-len:     ${MAX_MODEL_LEN}"
-echo "  served-name:       ${SERVED_NAME}"
-echo "  gpu-memory-util:   ${GPU_MEM_UTIL}  (shared=${SHARED_GPU:-0})"
-echo "  runner:            pooling"
-echo "  dtype:             bfloat16"
-
-exec vllm serve "${MODEL}" \
+exec vllm serve "$MODEL_REPO" \
+  --served-model-name "$SERVED_NAME" \
+  --port "$PORT" \
+  --gpu-memory-fraction "$GPU_FRACTION" \
   --runner pooling \
-  --port "${PORT}" \
-  --max-model-len "${MAX_MODEL_LEN}" \
-  --served-model-name "${SERVED_NAME}" \
-  --gpu-memory-utilization "${GPU_MEM_UTIL}" \
-  --trust-remote-code \
-  --dtype bfloat16
+  --max-model-len 512 \
+  --disable-log-requests
