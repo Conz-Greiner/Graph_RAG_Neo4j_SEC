@@ -1,2 +1,7 @@
 skills/
 node_modules/
+.idea
+.idea/
+.idea/*
+
+.env
