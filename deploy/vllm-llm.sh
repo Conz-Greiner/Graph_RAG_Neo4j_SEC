@@ -29,7 +29,7 @@ MAX_LEN="${LLM_MAX_MODEL_LEN:-16384}"
 exec vllm serve "$MODEL_REPO" \
   --served-model-name "$SERVED_NAME" \
   --port "$PORT" \
-  --gpu-memory-fraction "$GPU_FRACTION" \
+  --gpu-memory-utilization "$GPU_FRACTION" \
   --max-model-len "$MAX_LEN" \
   --tool-call-parser granite \
   --enable-auto-tool-choice \
