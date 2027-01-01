@@ -29,6 +29,7 @@ npm run dev                 # http://localhost:3000
 | `EMBEDDER_API_KEY` | any non-empty string for vLLM | `vllm-dummy` |
 | `NEO4J_URI` | Aura URI; converted to the HTTP API endpoint automatically | `neo4j+s://…` |
 | `NEO4J_USER` / `NEO4J_PASSWORD` | DB credentials | `neo4j` / … |
+| `TRACE_DIR` | where trace events are appended (default `../data/traces`, i.e. the repo's `data/traces`) | — |
 
 **The embedder here must be the same model family that loaded the graph**
 (dimension match: 768 with granite, 1536 with text-embedding-3-small).
@@ -49,7 +50,13 @@ Hosted-OpenAI mode works too — set both base URLs to
   counts per relation type) + company filter.
 - **Routing transparency**: every answer reports path, route reason,
   validation passed/failed, latency.
-- `/api/health` reports LLM / embedder / Neo4j reachability.
+- **Traces dashboard** (`/traces`): latency KPIs (avg/p95), refusal rate,
+  per-stage timings, a last-40-runs latency chart, a clickable runs table,
+  and a per-run trace-back (query → route → stages → answer preview →
+  validation). Fed by the same JSONL event log the Python pipeline
+  writes (`data/traces/traces.jsonl`) — both runtimes trace to ONE file.
+- `/api/health` reports LLM / embedder / Neo4j reachability; `/api/traces`
+  serves the aggregated dashboard data.
 
 ## Notable implementation details
 

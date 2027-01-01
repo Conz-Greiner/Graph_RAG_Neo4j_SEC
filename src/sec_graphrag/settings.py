@@ -13,21 +13,27 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Strongly-typed environment configuration.
 
-    Empty defaults for Langfuse keys allow the system to run without
-    observability (useful for local dev and tests); Neo4j credentials are
-    required for any real work, and LLM credentials depend on the endpoint:
+    Empty defaults for optional integrations allow the system to run without
+    them (useful for local dev and tests); Neo4j credentials are required for
+    any real work, and LLM credentials depend on the endpoint:
 
       - Hosted OpenAI mode: OPENAI_API_KEY is required, OPENAI_BASE_URL empty.
       - Local vLLM mode:    OPENAI_BASE_URL points at the vLLM server and
                             OPENAI_API_KEY can be any non-empty placeholder
                             ("vllm-dummy"), because vLLM ignores auth by default.
+
+    The OpenAI SDK refuses to build a client with an empty key string even
+    when the endpoint ignores auth (local vLLM), so the field must never be
+    empty: in local mode (OPENAI_BASE_URL set) a missing key auto-fills to
+    "vllm-dummy"; in hosted mode an empty key fails validation with an
+    actionable message instead of a bare "Field required".
     """
 
     model_config = SettingsConfigDict(
@@ -48,8 +54,8 @@ class Settings(BaseSettings):
 
     # --- LLM endpoints (OpenAI-compatible) ---
     openai_api_key: str = Field(
-        ...,
-        description="OpenAI API key, or any placeholder ('vllm-dummy') when using local vLLM",
+        default="",
+        description="OpenAI API key; any placeholder ('vllm-dummy') when using local vLLM. Auto-filled in local mode.",
     )
     openai_base_url: str = Field(
         default="",
@@ -108,6 +114,17 @@ class Settings(BaseSettings):
             "3 for Granite, which paraphrases evidence spans"
         ),
     )
+    extraction_max_tokens: int = Field(
+        default=4096,
+        description=(
+            "Output token cap for extraction calls. When unspecified, vLLM "
+            "applies the model repo's default generation limit, which can "
+            "truncate a long entity/triple JSON mid-stream ('The output is "
+            "incomplete due to a max_tokens length limit') and lose the chunk. "
+            "4096 comfortably fits the largest extraction output for ~2k-token "
+            "chunks within the 16k context."
+        ),
+    )
 
     # --- Neo4j Aura ---
     neo4j_uri: str = Field(
@@ -117,10 +134,28 @@ class Settings(BaseSettings):
     neo4j_user: str = Field(default="neo4j")
     neo4j_password: str = Field(...)
 
-    # --- Langfuse Cloud (optional; empty disables tracing) ---
-    langfuse_public_key: str = Field(default="")
-    langfuse_secret_key: str = Field(default="")
-    langfuse_host: str = Field(default="https://cloud.langfuse.com")
+    @model_validator(mode="after")
+    def _resolve_openai_api_key(self) -> "Settings":
+        """Guarantee a non-empty API key with a mode-aware default.
+
+        Local vLLM servers ignore auth entirely, but the OpenAI SDK still
+        requires a non-empty key string. Rather than failing with a cryptic
+        "Field required" (which cost a debugging session when .env simply
+        omitted the line in local mode), fill in the conventional
+        placeholder when OPENAI_BASE_URL points at a local server. Hosted
+        mode still fails fast, just with an actionable message.
+        """
+        if self.openai_api_key:
+            return self
+        if self.openai_base_url:
+            object.__setattr__(self, "openai_api_key", "vllm-dummy")
+            return self
+        raise ValueError(
+            "OPENAI_API_KEY is required in hosted mode (api.openai.com). "
+            "Local vLLM mode needs no real key: set OPENAI_BASE_URL "
+            "(e.g. http://localhost:8000/v1) and a placeholder key is "
+            "auto-filled."
+        )
 
 
 @lru_cache(maxsize=1)

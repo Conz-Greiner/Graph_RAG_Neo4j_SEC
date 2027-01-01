@@ -22,6 +22,7 @@ notebooks/.ipynb_checkpoints/
 # reports / data artifacts
 reports/
 *.log
+data/traces/
 
 # node (ui/)
 node_modules/
@@ -34,8 +35,3 @@ ui/out/
 Thumbs.db
 .idea/
 .vscode/
-
-.idea
-.idea/
-.idea/*
-

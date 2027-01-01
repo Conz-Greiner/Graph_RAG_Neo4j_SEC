@@ -27,7 +27,6 @@ export default function Home() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [showGraph, setShowGraph] = useState(true);
-  const [showTrace, setShowTrace] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -102,8 +101,6 @@ export default function Home() {
       <Sidebar
         showGraph={showGraph}
         setShowGraph={setShowGraph}
-        showTrace={showTrace}
-        setShowTrace={setShowTrace}
         selectedCompany={selectedCompany}
         setSelectedCompany={setSelectedCompany}
       />
@@ -128,12 +125,7 @@ export default function Home() {
         {/* Chat messages */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
           {messages.map((msg) => (
-            <ChatMessage
-              key={msg.id}
-              message={msg}
-              showGraph={showGraph}
-              showTrace={showTrace}
-            />
+            <ChatMessage key={msg.id} message={msg} showGraph={showGraph} />
           ))}
           {loading && (
             <div className="flex items-center gap-3 text-[var(--text-secondary)]">

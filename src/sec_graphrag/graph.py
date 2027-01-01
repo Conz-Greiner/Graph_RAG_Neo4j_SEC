@@ -35,7 +35,6 @@ from sec_graphrag.ontology import (
     parse_relation_type,
     validate_triple,
 )
-from sec_graphrag.telemetry import observe
 
 # ---------------------------------------------------------------------------
 # Cypher templates — parameterized, never string-interpolated.
@@ -334,7 +333,6 @@ class Neo4jGraph:
 
     # --- Chunk loading ------------------------------------------------------
 
-    @observe(name="graph.load_chunk")
     async def load_chunk(self, chunk: SECChunk, embedding: list[float]) -> None:
         """MERGE a single chunk + its embedding into Neo4j."""
         async with self._driver.session() as session:
@@ -352,7 +350,6 @@ class Neo4jGraph:
 
     # --- Entity + triple extraction ----------------------------------------
 
-    @observe(name="graph.extract")
     async def extract_from_chunk(
         self,
         chunk: SECChunk,
@@ -378,6 +375,10 @@ class Neo4jGraph:
         from sec_graphrag.settings import get_settings
 
         s = get_settings()
+        # max_tokens is explicit: when it is omitted, vLLM applies the model
+        # repo's DEFAULT generation limit, which can truncate a long
+        # entity/triple JSON mid-stream ("The output is incomplete due to a
+        # max_tokens length limit") and lose the whole chunk's triples.
         result = await llm_client.chat.completions.create(
             model=s.extraction_model,
             response_model=ExtractionResult,
@@ -391,6 +392,7 @@ class Neo4jGraph:
                 },
             ],
             temperature=0.0,
+            max_tokens=s.extraction_max_tokens,
         )
 
         # Validate every triple against the closed ontology.
@@ -424,7 +426,6 @@ class Neo4jGraph:
 
         return ExtractionResult(entities=result.entities, triples=valid_triples)
 
-    @observe(name="graph.load_extraction")
     async def load_extraction(
         self, result: ExtractionResult, chunk: SECChunk
     ) -> None:

@@ -56,8 +56,11 @@ NEO4J_URI=neo4j+s://YOUR-INSTANCE.databases.neo4j.io
 NEO4J_PASSWORD=YOUR-PASSWORD
 ```
 
-All variables are optional beyond the Neo4j trio + `OPENAI_API_KEY`;
-hosted defaults apply when unset. Full reference in `.env.example`.
+All variables are optional beyond the Neo4j trio + `OPENAI_API_KEY`
+(the key itself is auto-filled with `vllm-dummy` when `OPENAI_BASE_URL`
+is set, so local mode only strictly needs the Neo4j trio and the
+base-URL/model block above); hosted defaults apply when unset. Full
+reference in `.env.example`.
 
 ## 3. Fetch the corpus (free, no LLM)
 
@@ -116,6 +119,13 @@ npm install
 cp .env.example .env      # point at your LLM + embedder + Neo4j
 npm run dev               # http://localhost:3000
 ```
+
+While demoing, open **http://localhost:3000/traces** — the self-contained
+tracing dashboard. Both the Python pipeline and the chat runtime append
+JSON events to `data/traces/traces.jsonl`; the dashboard shows latency
+KPIs (avg/p95), refusal rate, per-stage timings, and a click-through
+trace-back for every query and ingestion run (ADR 0005). No Langfuse, no
+external service.
 
 `ui/.env` contents — hosted:
 

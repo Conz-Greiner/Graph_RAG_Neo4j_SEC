@@ -32,7 +32,8 @@ Two model backends, switched purely by .env:
      not reliably support OpenAI-style tool/function-calling.
 
 Requirements:
-  - .env must contain OPENAI_API_KEY, NEO4J_URI, NEO4J_PASSWORD
+  - .env must contain NEO4J_URI, NEO4J_PASSWORD; OPENAI_API_KEY is required
+    in hosted mode and auto-fills "vllm-dummy" when OPENAI_BASE_URL is set
   - data/chunks/*.jsonl must exist (run scripts/fetch_filings.py first)
 
 Expected runtime: ~3 min for 295 chunks on a stable connection (hosted) or
@@ -50,10 +51,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from sec_graphrag import tracing
 from sec_graphrag.graph import Neo4jGraph  # noqa: E402
 from sec_graphrag.models import SECChunk  # noqa: E402
 from sec_graphrag.ontology import OntologyViolationError  # noqa: E402
-from sec_graphrag.telemetry import flush as flush_telemetry  # noqa: E402
 
 
 async def _make_embedder() -> object:
@@ -130,6 +131,13 @@ async def main() -> int:
     for f in jsonl_files:
         total_chunks += sum(1 for _ in f.open(encoding="utf-8"))
     print(f"[load] Found {total_chunks} chunks across {len(jsonl_files)} filings")
+    print(f"[load] Tracing events -> {tracing.trace_file()}")
+
+    run_id = tracing.new_run_id()
+    tracing.record(
+        "ingest.start", run_id,
+        files=len(jsonl_files), chunks=total_chunks,
+    )
 
     embedder = await _make_embedder()
     llm_client = await _make_llm_client()
@@ -152,6 +160,7 @@ async def main() -> int:
                 chunks = [SECChunk.model_validate_json(line) for line in f if line.strip()]
 
             for i, chunk in enumerate(chunks, start=1):
+                t0 = time.monotonic()
                 try:
                     # 1. Embed + load chunk
                     emb = await embedder.embed(chunk.text)
@@ -166,6 +175,13 @@ async def main() -> int:
                             f"{len(e.violations)} violations, skipping triples"
                         )
                         skipped_violations += 1
+                        tracing.record(
+                            "ingest.chunk", run_id,
+                            status="violation",
+                            ms=int((time.monotonic() - t0) * 1000),
+                            chunk_id=chunk.chunk_id, filing=jsonl_path.name,
+                            violations=len(e.violations),
+                        )
                         continue
 
                     # 3. Load entities + triples with provenance
@@ -173,6 +189,13 @@ async def main() -> int:
                     loaded_entities += len(result.entities)
                     loaded_triples += len(result.triples)
                     loaded_chunks += 1
+                    tracing.record(
+                        "ingest.chunk", run_id,
+                        status="ok",
+                        ms=int((time.monotonic() - t0) * 1000),
+                        chunk_id=chunk.chunk_id, filing=jsonl_path.name,
+                        entities=len(result.entities), triples=len(result.triples),
+                    )
 
                     if i % 10 == 0 or i == len(chunks):
                         elapsed = time.monotonic() - start
@@ -186,12 +209,25 @@ async def main() -> int:
                 except Exception as e:  # noqa: BLE001
                     errors += 1
                     print(f"  [error] chunk {chunk.chunk_id}: {e}", file=sys.stderr)
+                    tracing.record(
+                        "ingest.chunk", run_id,
+                        status="error",
+                        ms=int((time.monotonic() - t0) * 1000),
+                        chunk_id=chunk.chunk_id, filing=jsonl_path.name,
+                        error=str(e),
+                    )
                     continue
     finally:
         await graph.close()
-        flush_telemetry()
 
     elapsed = time.monotonic() - start
+    tracing.record(
+        "ingest.end", run_id,
+        status="ok" if loaded_chunks > 0 else "error",
+        ms=int(elapsed * 1000),
+        chunks=loaded_chunks, entities=loaded_entities, triples=loaded_triples,
+        violations=skipped_violations, errors=errors,
+    )
     print("\n=== Load Summary ===")
     print(f"  Chunks loaded:        {loaded_chunks}")
     print(f"  Entities extracted:   {loaded_entities}")

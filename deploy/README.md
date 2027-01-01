@@ -20,6 +20,22 @@ pip install vllm            # >= 0.10 for --runner pooling
 ./deploy/vllm-single-gpu.sh # starts BOTH servers, waits until healthy
 ```
 
+A **first** run downloads ~16 GB of Granite weights from Hugging Face
+before the LLM passes its health check. The orchestrator waits up to
+`STARTUP_TIMEOUT` seconds (default 1800, i.e. 30 min), polling every 5 s
+and printing a heartbeat with the server's last log line every 60 s, so a
+slow link never looks like a hang. To make every later start fast — or to
+do the big download once on a better connection:
+
+```bash
+hf download ibm-granite/granite-4.2-8b                  # ~16 GB, resumable
+hf download ibm-granite/granite-embedding-125m-english   # ~250 MB
+```
+
+`hf` is the current `huggingface_hub` CLI; on older installs the spelling
+is `huggingface-cli download <repo>`. Partial downloads resume, so an
+interrupted run loses nothing.
+
 Then point the two consumers at them:
 
 ```bash
@@ -45,15 +61,34 @@ you serve multiple models on one endpoint.
 
 ## Memory budget (single A40, 46 GB)
 
-| Process | `--gpu-memory-fraction` | ~VRAM | Why |
+| Process | `--gpu-memory-utilization` | ~VRAM | Why |
 |---|---|---|---|
 | LLM (8B bf16) | 0.65 | ~30 GB | ~16 GB weights + KV cache (16k ctx) + activations |
 | Embedder (125M) | 0.15 | ~7 GB | model is tiny; vLLM preallocates pools |
 | left free | 0.20 | ~9 GB | CUDA context, NCCL, display, fragmentation |
 
+**On a smaller card (24 GB class: RTX 4090/3090, A10, L4)** the numbers
+above do not fit: the 8B model has **16.42 GiB of bf16 weights**, and
+0.65 x 24 GB can't even cover them (vLLM then dies with `Available KV
+cache memory: -1.5 GiB`). Use instead:
+
+```bash
+LLM_GPU_FRACTION=0.85 LLM_MAX_MODEL_LEN=8192 ./deploy/vllm-llm.sh   # 1st
+EMBEDDER_GPU_FRACTION=0.05 ./deploy/vllm-embedder.sh                 # 2nd, after LLM is up
+```
+
+i.e. ~20 GB for the LLM (weights + ~2 GB KV at 8k ctx), ~1.2 GB for the
+embedder, ~10% slack — and start the two servers **sequentially** (LLM
+first) so the embedder's early allocation never disturbs the LLM's
+memory profiling. If the LLM still reports a negative or tiny KV cache,
+drop `LLM_MAX_MODEL_LEN` to 4096 (chunks are ~2k tokens; still ample) or
+raise the fraction to 0.88. On a 16 GB card the 8B model no longer fits
+at all — switch the LLM to a ~3B Granite (`LLM_MODEL_REPO=...`) or serve
+it on a second GPU.
+
 Override per script: `LLM_GPU_FRACTION=0.5 ./deploy/vllm-llm.sh`.
 The embedder can share the GPU because `vllm-embedder.sh` sets its own
-fraction — vLLM processes coexist on one card as long as the fractions sum
+utilization — vLLM processes coexist on one card as long as the values sum
 to <= ~0.8 plus a safety margin.
 
 ## Gotchas encoded in these scripts
@@ -79,6 +114,21 @@ Each of these cost a debugging session; the scripts fix them by default.
 6. **Evidence paraphrase** — Granite paraphrases `evidence_span`s instead of
    quoting verbatim, so local mode relaxes the grounding check to
    >= 3 overlapping words (`EVIDENCE_OVERLAP_WORDS=3`).
+7. **`--gpu-memory-utilization`, not `--gpu-memory-fraction`** — vLLM's
+   VRAM cap flag is spelled "utilization" (a 0.0-1.0 share of total VRAM).
+   The "fraction" spelling exits with `unrecognized arguments` before any
+   weights load — both scripts originally shipped with it and died at
+   launch.
+8. **Flashinfer sampler JIT at first start** — vLLM's default sampler
+   JIT-compiles CUDA kernels on first use (`flashinfer.jit: Building JIT
+   module sampling`). In containers without `nvcc`, or where the compile is
+   RAM-killed, the build dies and the EngineCore goes with it
+   (`RuntimeError: Engine core initialization failed`). `vllm-llm.sh`
+   therefore defaults `VLLM_USE_FLASHINFER_SAMPLER=0` (torch sampler, no
+   JIT). If your install still trips on a flashinfer attention line, also
+   export `VLLM_ATTENTION_BACKEND=FLASH_ATTN` — or make the JIT possible:
+   `which nvcc` must answer; if not, `pip install nvidia-cuda-nvcc-cu12`
+   and point `CUDA_HOME` at the CUDA prefix.
 
 ## Ports
 

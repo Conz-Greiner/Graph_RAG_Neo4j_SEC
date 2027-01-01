@@ -22,16 +22,17 @@ State machine:
 """
 from __future__ import annotations
 
+import time
 from typing import Any, TypedDict
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from sec_graphrag import tracing
 from sec_graphrag.citation import validate_citations
 from sec_graphrag.models import RetrievedChunk
 from sec_graphrag.retrieve import retrieve as do_retrieve
 from sec_graphrag.retrieve import route_query
-from sec_graphrag.telemetry import observe
 
 MAX_ITERATIONS = 2  # max generation retries before refusing
 
@@ -58,6 +59,7 @@ class AgentState(TypedDict, total=False):
     validation_passed: bool
     iterations: int
     error: str | None
+    run_id: str  # groups tracing events for this run (sec_graphrag.tracing)
 
 
 # ---------------------------------------------------------------------------
@@ -230,24 +232,59 @@ def build_agent_graph(
 
     The dependencies (graph_db, embedder, llm_client) are bound to the
     node functions via closures so LangGraph's runtime doesn't need to
-    pass them through state.
+    pass them through state. Each closure also emits a tracing event
+    (stage, duration, key outcomes) to data/traces/traces.jsonl — see
+    sec_graphrag.tracing and the /traces dashboard in the UI.
     """
     builder = StateGraph(AgentState)
 
+    def _run_id(state: AgentState) -> str:
+        return state.get("run_id", "")
+
     async def _route(state: AgentState) -> dict[str, Any]:
-        return await route_node(state)
+        t0 = time.monotonic()
+        out = await route_node(state)
+        tracing.record(
+            "agent.route", _run_id(state), ms=_since_ms(t0),
+            query=state["query"], path=out.get("path"), reason=out.get("route_reason"),
+        )
+        return out
 
     async def _retrieve(state: AgentState) -> dict[str, Any]:
-        return await retrieve_node(state, graph=graph_db, embedder=embedder)
+        t0 = time.monotonic()
+        out = await retrieve_node(state, graph=graph_db, embedder=embedder)
+        retrieved = out.get("retrieved", [])
+        tracing.record(
+            "agent.retrieve", _run_id(state), ms=_since_ms(t0),
+            path=out.get("path"), chunks=len(retrieved),
+            top_score=retrieved[0].score if retrieved else None,
+        )
+        return out
 
     async def _generate(state: AgentState) -> dict[str, Any]:
-        return await generate_node(state, llm_client=llm_client)
+        t0 = time.monotonic()
+        out = await generate_node(state, llm_client=llm_client)
+        tracing.record(
+            "agent.generate", _run_id(state), ms=_since_ms(t0),
+            attempt=state.get("iterations", 0) + 1,
+            chars=len(out.get("draft_answer", "")),
+        )
+        return out
 
     async def _validate(state: AgentState) -> dict[str, Any]:
-        return await validate_node(state)
+        t0 = time.monotonic()
+        out = await validate_node(state)
+        tracing.record(
+            "agent.validate", _run_id(state), ms=_since_ms(t0),
+            passed=out.get("validation_passed"),
+            citations=len(out.get("citations", [])),
+        )
+        return out
 
     async def _refuse(state: AgentState) -> dict[str, Any]:
-        return await refuse_node(state)
+        out = await refuse_node(state)
+        tracing.record("agent.refuse", _run_id(state), status="refused")
+        return out
 
     builder.add_node("route", _route)
     builder.add_node("retrieve", _retrieve)
@@ -269,7 +306,11 @@ def build_agent_graph(
     return builder.compile(checkpointer=MemorySaver())
 
 
-@observe(name="agent.run")
+def _since_ms(t0: float) -> int:
+    """Milliseconds since t0 (a time.monotonic() timestamp)."""
+    return int((time.monotonic() - t0) * 1000)
+
+
 async def run_agent(
     query: str,
     *,
@@ -280,13 +321,31 @@ async def run_agent(
     """Run the full agent loop on a single query.
 
     Returns the final AgentState (including draft_answer, citations,
-    validation_passed, path, route_reason, retrieved chunks).
+    validation_passed, path, route_reason, retrieved chunks). The run is
+    traced: every stage event plus a summary agent.end event land in
+    data/traces/traces.jsonl under one run_id.
     """
+    run_id = tracing.new_run_id()
+    t0 = time.monotonic()
+    tracing.record("agent.start", run_id, query=query)
+
     compiled = build_agent_graph(
         graph_db=graph_db, embedder=embedder, llm_client=llm_client
     )
     config = {"configurable": {"thread_id": f"query-{hash(query)}"}}
     final_state: AgentState = await compiled.ainvoke(
-        {"query": query, "iterations": 0}, config=config
+        {"query": query, "iterations": 0, "run_id": run_id}, config=config
+    )
+
+    answer = final_state.get("draft_answer", "")
+    passed = bool(final_state.get("validation_passed"))
+    tracing.record(
+        "agent.end", run_id,
+        status="answered" if passed else "refused",
+        ms=_since_ms(t0),
+        validation_passed=passed,
+        iterations=final_state.get("iterations", 0),
+        citations=len(final_state.get("citations", [])),
+        answer=answer,
     )
     return final_state

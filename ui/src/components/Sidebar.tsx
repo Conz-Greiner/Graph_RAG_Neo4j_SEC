@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { BarChart3, Settings, BookOpen, Database } from "lucide-react";
 
 interface SidebarProps {
   showGraph: boolean;
   setShowGraph: (v: boolean) => void;
-  showTrace: boolean;
-  setShowTrace: (v: boolean) => void;
   selectedCompany: string | null;
   setSelectedCompany: (v: string | null) => void;
 }
@@ -17,8 +16,6 @@ const COMPANIES = ["AAPL", "NVDA", "MSFT", "TSLA"];
 export function Sidebar({
   showGraph,
   setShowGraph,
-  showTrace,
-  setShowTrace,
   selectedCompany,
   setSelectedCompany,
 }: SidebarProps) {
@@ -88,15 +85,13 @@ export function Sidebar({
             />
             Show subgraph visualization
           </label>
-          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showTrace}
-              onChange={(e) => setShowTrace(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            Show Langfuse trace link
-          </label>
+          <Link
+            href="/traces"
+            className="flex items-center gap-2 text-xs text-[var(--accent)] hover:text-[var(--accent-hover)] transition-colors"
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            Open traces dashboard →
+          </Link>
         </div>
       </div>
 

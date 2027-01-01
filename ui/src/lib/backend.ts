@@ -10,7 +10,13 @@
  * The agent pipeline mirrors the Python implementation:
  *   route -> retrieve (vector | graph | hybrid) -> generate -> validate citations
  *   with MAX_ITERATIONS=2 retries and a deterministic refusal on failure.
+ *
+ * Every stage also emits a tracing event to data/traces/traces.jsonl
+ * (see ./tracing.ts) — the same file the Python pipeline writes and the
+ * /traces dashboard reads.
  */
+
+import { emitTrace, newRunId } from "./tracing";
 
 // ---------------------------------------------------------------------------
 // Types (public API shape)
@@ -576,12 +582,30 @@ const MAX_ITERATIONS = 2;
 
 export async function callAgent(query: string): Promise<AgentResponse> {
   const startTime = Date.now();
+  const runId = newRunId();
+  emitTrace({ stage: "agent.start", run_id: runId, query });
 
   try {
     // Step 1 — retrieve
+    const tRetrieve = Date.now();
     const { chunks, path, reason } = await retrieve(query);
+    emitTrace({
+      stage: "agent.retrieve",
+      run_id: runId,
+      path,
+      reason,
+      chunks: chunks.length,
+      ms: Date.now() - tRetrieve,
+    });
 
     if (chunks.length === 0) {
+      emitTrace({
+        stage: "agent.end",
+        run_id: runId,
+        status: "refused",
+        ms: Date.now() - startTime,
+        chunks: 0,
+      });
       return {
         answer: REFUSAL_MESSAGE,
         citations: [],
@@ -603,15 +627,31 @@ export async function callAgent(query: string): Promise<AgentResponse> {
     let draft = "";
     let validationPassed = false;
     let citations: Citation[] = [];
+    let attemptsUsed = 0;
 
     for (let attempt = 1; attempt <= MAX_ITERATIONS; attempt++) {
+      attemptsUsed = attempt;
+      const tGenerate = Date.now();
       draft = await generateAnswer(query, chunks);
+      emitTrace({
+        stage: "agent.generate",
+        run_id: runId,
+        attempt,
+        chars: draft.length,
+        ms: Date.now() - tGenerate,
+      });
 
       const { passed, entries } = validateCitations(
         draft,
         retrievedChunkIds,
         citationMap
       );
+      emitTrace({
+        stage: "agent.validate",
+        run_id: runId,
+        passed,
+        citations: entries.length,
+      });
 
       for (const entry of entries) {
         if (entry.valid && entry.chunk_id) {
@@ -629,6 +669,17 @@ export async function callAgent(query: string): Promise<AgentResponse> {
       draft = REFUSAL_MESSAGE;
     }
 
+    emitTrace({
+      stage: "agent.end",
+      run_id: runId,
+      status: validationPassed ? "answered" : "refused",
+      ms: Date.now() - startTime,
+      validation_passed: validationPassed,
+      attempts: attemptsUsed,
+      citations: citations.length,
+      answer: draft.slice(0, 200),
+    });
+
     return {
       answer: draft,
       citations,
@@ -640,6 +691,13 @@ export async function callAgent(query: string): Promise<AgentResponse> {
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    emitTrace({
+      stage: "agent.end",
+      run_id: runId,
+      status: "error",
+      ms: Date.now() - startTime,
+      error: message.slice(0, 200),
+    });
     return {
       answer: `Error: ${message}`,
       citations: [],

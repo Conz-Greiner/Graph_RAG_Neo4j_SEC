@@ -183,7 +183,7 @@ See `docs/adr/0002-neo4j-native-vectors.md` for the full trade-off analysis.
 | Agent framework | LangGraph 1.x (Python pipeline) + TS port in the UI | same |
 | SEC ingestion | `edgartools` 2.x | same |
 | Runtime UI | Next.js 16, Tailwind CSS 4, react-force-graph-2d | same |
-| Observability | Langfuse Cloud (optional) | same |
+| Observability | Self-contained JSONL tracing + `/traces` dashboard (ADR 0005) | same |
 | Eval | RAGAS 0.4+ | same |
 
 ## Architecture Decision Records
@@ -194,6 +194,7 @@ See `docs/adr/0002-neo4j-native-vectors.md` for the full trade-off analysis.
 | [0002](docs/adr/0002-neo4j-native-vectors.md) | Neo4j Native Vector Index | One database for graph + vectors instead of Neo4j + Qdrant |
 | [0003](docs/adr/0003-citation-validation.md) | Deterministic Citation Validation | Regex + set-membership gate; LLM-as-judge offline only |
 | [0004](docs/adr/0004-local-vllm-models.md) | Local vLLM Models (Granite) | One codebase, OpenAI-compatible endpoints, env-var switching |
+| [0005](docs/adr/0005-self-contained-tracing.md) | Self-contained Tracing | JSONL event log + built-in `/traces` dashboard; no external observability service |
 
 ## Evaluation
 
@@ -247,7 +248,7 @@ Graph_RAG_Neo4j_SEC/
 │   ├── settings.py            #   pydantic-settings, dual-mode env
 │   ├── models.py              #   SECChunk + retrieval models
 │   ├── ontology.py            #   closed ontology + validators
-│   ├── telemetry.py            #   Langfuse client + @observe
+│   ├── tracing.py              #   JSONL pipeline tracer (no external service)
 │   ├── citation.py            #   citation extraction + validation
 │   ├── ingest.py              #   edgartools fetcher + chunker
 │   ├── graph.py               #   Neo4j layer + Cypher templates
@@ -274,7 +275,7 @@ omissions, documented to show scope discipline:
 |---|---|---|
 | Multi-tenancy | Single demo user | `tenant_id` on Chunk/Entity; row-level Neo4j auth |
 | CI/CD eval gates | Eval runs in a notebook | GitHub Actions running RAGAS per PR, merge blocked under Faithfulness 0.8 |
-| Self-hosted Langfuse | Cloud free tier suffices | Docker Compose with Postgres + ClickHouse + Redis |
+| Self-hosted Langfuse / OTel+Grafana | Local JSONL log + /traces dashboard suffice (ADR 0005) | OTel collector + Tempo export if the system goes multi-host |
 | Streaming SSE responses | Synchronous POST is fine for a demo | `/ask` as `text/event-stream` with plan/retrieve/generate events |
 | AuthN/AuthZ on the API | Localhost demo | JWT + API keys, per-client rate limiting |
 | Prompt-injection filter | Corpus is trusted SEC text | Input sanitizer for adversarial queries |

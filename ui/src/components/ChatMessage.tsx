@@ -13,10 +13,9 @@ interface ChatMessageProps {
     response?: AgentResponse;
   };
   showGraph: boolean;
-  showTrace: boolean;
 }
 
-export function ChatMessage({ message, showGraph, showTrace }: ChatMessageProps) {
+export function ChatMessage({ message, showGraph }: ChatMessageProps) {
   const [showChunks, setShowChunks] = useState(false);
 
   const isUser = message.role === "user";

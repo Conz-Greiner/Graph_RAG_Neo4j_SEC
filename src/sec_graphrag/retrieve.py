@@ -25,7 +25,6 @@ from enum import StrEnum
 from typing import Any
 
 from sec_graphrag.models import RetrievalResult, RetrievedChunk
-from sec_graphrag.telemetry import observe
 
 
 class QueryType(StrEnum):
@@ -166,7 +165,6 @@ def reciprocal_rank_fusion(
 # ---------------------------------------------------------------------------
 
 
-@observe(name="retrieve")
 async def retrieve(
     query: str,
     graph: Any,
